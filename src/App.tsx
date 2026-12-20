@@ -11,7 +11,7 @@ import { AddSheet } from './screens/add/AddSheet'
 import { FoodSheet, type FoodTarget } from './screens/add/FoodSheet'
 import { QuickAddSheet, type NewProduct } from './screens/add/QuickAddSheet'
 import { JournalScreen } from './screens/journal/JournalScreen'
-import { BodyScreen, CoachScreen, StatsScreen } from './screens/Placeholders'
+import { CoachScreen } from './screens/Placeholders'
 import { SettingsScreen } from './screens/SettingsScreen'
 import { AiMealSheet, type AiMode } from './screens/ai/AiMealSheet'
 import { LabelSheet } from './screens/ai/LabelSheet'
@@ -20,6 +20,9 @@ import { MealSheet } from './screens/meals/MealSheet'
 import { RecipeEditorSheet } from './screens/meals/RecipeEditorSheet'
 
 // Le scanner (et sa bibliothèque de lecture, ~500 Ko) n'est chargé qu'à la première ouverture.
+// Tendances et Corps (avec la bibliothèque de graphiques) : chargés à la première ouverture de l'onglet.
+const StatsScreen = lazy(() => import('./screens/stats/StatsScreen').then((m) => ({ default: m.StatsScreen })))
+const BodyScreen = lazy(() => import('./screens/body/BodyScreen').then((m) => ({ default: m.BodyScreen })))
 const ScannerScreen = lazy(() => import('./screens/scan/ScannerScreen').then((m) => ({ default: m.ScannerScreen })))
 
 const autoMeal = () => {
@@ -78,8 +81,10 @@ export default function App() {
               onSettings={openSettings}
               onSaveAsMeal={(entries) => setMealDraft({ items: itemsFromEntries(entries) })}
             />}
-          {tab === 'stats' && <StatsScreen onSettings={openSettings} />}
-          {tab === 'body' && <BodyScreen onSettings={openSettings} />}
+          <Suspense fallback={null}>
+            {tab === 'stats' && <StatsScreen onSettings={openSettings} />}
+            {tab === 'body' && <BodyScreen onSettings={openSettings} />}
+          </Suspense>
           {tab === 'coach' && <CoachScreen onSettings={openSettings} />}
         </div>
       </main>

@@ -37,3 +37,25 @@ export const parseNum = (s: string): number | undefined => {
 /** 12.5 → « 12,5 » ; undefined → « ». */
 export const showNum = (n: number | undefined): string =>
   n === undefined ? '' : String(Math.round(n * 100) / 100).replace('.', ',')
+
+/** Ligne de date (sélecteur natif iOS). */
+export function DateField({ label = 'Date', value, onChange, max, last }: {
+  label?: string
+  value: string
+  onChange: (v: string) => void
+  max?: string
+  last?: boolean
+}) {
+  return (
+    <label className={`flex min-h-11 items-center gap-3 px-4 py-1.5 ${last ? '' : 'border-b border-sep'}`}>
+      <span className="flex-1 text-[16px]">{label}</span>
+      <input
+        type="date"
+        value={value}
+        max={max}
+        onChange={(e) => e.target.value && onChange(e.target.value)}
+        className="tabular min-h-8 rounded-lg bg-white/8 px-2.5 text-right font-semibold [color-scheme:dark] outline-none"
+      />
+    </label>
+  )
+}
