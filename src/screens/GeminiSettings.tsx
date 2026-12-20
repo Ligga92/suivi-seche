@@ -79,12 +79,16 @@ export function GeminiSettings() {
       </div>
       {(hadJunk || junkRemoved) && (
         <p className="px-4 pb-2 text-[13px] leading-snug text-carbs">
-          Des caractères invisibles ou des espaces ont été retirés de la clé collée.
+          Des espaces ou caractères invisibles ont été retirés de la clé collée.
         </p>
       )}
       <div className="flex min-h-11 items-center gap-3 px-4 py-2">
         <span className="flex-1 text-[15px] leading-snug">
-          {test.status === 'idle' && <span className="text-muted">{geminiApiKey ? 'Clé enregistrée' : 'Aucune clé'}</span>}
+          {test.status === 'idle' && (
+            <span className="text-muted">
+              {geminiApiKey ? `Clé enregistrée : ${geminiApiKey.slice(0, 4)}… (${geminiApiKey.length} caractères)` : 'Aucune clé'}
+            </span>
+          )}
           {test.status === 'testing' && <span className="text-muted">Test en cours…</span>}
           {test.status === 'ok' && <span className="text-kcal">La clé fonctionne ✓</span>}
           {test.status === 'error' && <span className="text-fat">{test.message}</span>}

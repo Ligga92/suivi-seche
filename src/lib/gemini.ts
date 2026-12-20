@@ -33,11 +33,13 @@ interface CallOptions {
 }
 
 /**
- * Ne garde que les caractères possibles dans une clé (lettres, chiffres, « - » et « _ »).
- * Un copier-coller sur iPhone peut ajouter des caractères invisibles (espace insécable,
- * caractère de largeur nulle…) que le navigateur refuse d'envoyer : l'appel échouerait.
+ * Retire de la clé ce qui ne peut jamais en faire partie : espaces, retours à la ligne,
+ * caractères invisibles (espace insécable, largeur nulle…) et caractères non ASCII.
+ * Un copier-coller sur iPhone en ajoute parfois, et le navigateur refuse alors d'envoyer
+ * l'en-tête contenant la clé. Tous les caractères ASCII visibles sont gardés : les clés
+ * Google peuvent contenir des points ou d'autres symboles (ex. « AQ.Ab8… »).
  */
-export const cleanApiKey = (key: string) => key.replace(/[^A-Za-z0-9_-]/g, '')
+export const cleanApiKey = (key: string) => key.replace(/[^\x21-\x7E]/g, '')
 
 export async function getApiKey(): Promise<string | undefined> {
   return cleanApiKey((await db.settings.get('app'))?.geminiApiKey ?? '') || undefined

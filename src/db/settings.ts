@@ -53,8 +53,8 @@ export async function updateProfile(patch: Partial<Profile>): Promise<void> {
 export async function setGeminiApiKey(key: string): Promise<void> {
   await db.transaction('rw', db.settings, async () => {
     const s = (await db.settings.get('app')) ?? DEFAULT_SETTINGS
-    // Seuls lettres, chiffres, « - » et « _ » sont gardés (voir cleanApiKey dans lib/gemini.ts).
-    const clean = key.replace(/[^A-Za-z0-9_-]/g, '')
+    // Espaces et caractères invisibles retirés (même règle que cleanApiKey dans lib/gemini.ts).
+    const clean = key.replace(/[^\x21-\x7E]/g, '')
     await db.settings.put({ ...s, geminiApiKey: clean || undefined })
   })
 }
