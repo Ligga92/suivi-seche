@@ -27,11 +27,11 @@
 }
 
 @layer base {
-  /* Hauteur visible réelle, recopiée depuis window.innerHeight par src/lib/viewport.ts.
-     (Pas de 100dvh : en app installée, iOS y retire la barre d'état.) */
-  :root { --app-h: 100%; }
-  html, body { height: 100%; margin: 0; padding: 0; }
-  #root { height: 100%; }
+  /* Hauteur visible réelle (window.innerHeight), recopiée par src/lib/viewport.ts.
+     html, body et #root prennent toute la hauteur, sans % ni overflow: hidden :
+     sur iPhone en app installée, un parent rogné à 100 % coupait 62 px en bas. */
+  :root { --app-h: 100dvh; }
+  html, body, #root { height: 100dvh; min-height: 100dvh; margin: 0; padding: 0; }
   html {
     background: var(--color-bg);
     color: #fff;
@@ -42,7 +42,7 @@
     -webkit-text-size-adjust: 100%;
     -webkit-font-smoothing: antialiased;
   }
-  body { font-family: var(--font-sans); overflow: hidden; }
+  body { font-family: var(--font-sans); }
   /* Champs en 16 px minimum : Safari ne zoome pas au focus */
   input, select, textarea { font-size: 16px; }
   button { cursor: pointer; }
@@ -59,7 +59,7 @@
 
 /* Cadre de l'app : de tout en haut à tout en bas de l'écran (hauteur = window.innerHeight).
    Remplace « fixed inset-0 » / « fixed bottom-0 », qui s'arrêtent 62 px trop haut sur iPhone. */
-@utility app-frame { position: fixed; top: 0; left: 0; right: 0; height: var(--app-h, 100%); }
+@utility app-frame { position: fixed; top: 0; left: 0; right: 0; height: var(--app-h, 100dvh); }
 
 @utility pt-safe { padding-top: env(safe-area-inset-top); }
 @utility pb-safe { padding-bottom: env(safe-area-inset-bottom); }

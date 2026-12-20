@@ -33,7 +33,7 @@ export default function App() {
   }
 
   return (
-    <div className="app-frame overflow-hidden bg-bg">
+    <div data-app-frame className="app-frame overflow-hidden bg-bg">
       {/* Contenu de l'onglet : seule cette zone défile. La marge du bas laisse la place à la barre d'onglets. */}
       <main
         key={tab}

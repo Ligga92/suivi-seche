@@ -4,12 +4,13 @@ import { IconChevronLeft } from '../components/icons'
 import { DEFAULT_GOALS, updateGoals, updateProfile, useSettings } from '../db/settings'
 import { carbsGoal } from '../lib/nutrition'
 import { fmt } from '../lib/format'
-import { viewportInfo } from '../lib/viewport'
+import { measureViewport } from '../lib/viewport'
 
 /** Réglages : objectifs nutritionnels et profil. Tout est enregistré automatiquement. */
 export function SettingsScreen({ onBack }: { onBack: () => void }) {
   const { goals, profile } = useSettings()
   const [persisted, setPersisted] = useState<boolean | null>(null)
+  const [vp] = useState(measureViewport)
 
   useEffect(() => {
     navigator.storage?.persisted?.().then(setPersisted)
@@ -92,11 +93,13 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
                 {persisted === null ? '…' : persisted ? 'Activé' : 'Non accordé'}
               </span>
             </Row>
-            {viewportInfo && (
+            {vp && (
               <Row label="Écran">
-                <span className="tabular text-right text-[13px] text-muted">
-                  hauteur {viewportInfo.innerHeight} px · 100dvh {viewportInfo.dvh} px · bords {viewportInfo.insetTop} / {viewportInfo.insetBottom}
-                  {viewportInfo.standalone ? ' · app' : ' · navigateur'}
+                <span className="tabular text-right text-[13px] leading-snug text-muted">
+                  hauteur {vp.innerHeight} · 100dvh {vp.dvh} · bords {vp.insetTop} / {vp.insetBottom}
+                  {vp.standalone ? ' · app' : ' · navigateur'}
+                  <br />
+                  html {vp.html} · body {vp.body} · #root {vp.root} · cadre {vp.frame}
                 </span>
               </Row>
             )}
