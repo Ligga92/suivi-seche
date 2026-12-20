@@ -4,3 +4,6 @@ dev-dist
 *.local
 .DS_Store
 scripts/.cache
+
+# Cahier des charges personnel : reste sur le PC, jamais publié
+CLAUDE.md
