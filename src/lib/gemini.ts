@@ -32,13 +32,20 @@ interface CallOptions {
   apiKey?: string
 }
 
+/**
+ * Ne garde que les caractères possibles dans une clé (lettres, chiffres, « - » et « _ »).
+ * Un copier-coller sur iPhone peut ajouter des caractères invisibles (espace insécable,
+ * caractère de largeur nulle…) que le navigateur refuse d'envoyer : l'appel échouerait.
+ */
+export const cleanApiKey = (key: string) => key.replace(/[^A-Za-z0-9_-]/g, '')
+
 export async function getApiKey(): Promise<string | undefined> {
-  return (await db.settings.get('app'))?.geminiApiKey?.trim() || undefined
+  return cleanApiKey((await db.settings.get('app'))?.geminiApiKey ?? '') || undefined
 }
 
 /** Appelle Gemini et renvoie la réponse JSON déjà analysée. */
 export async function askGemini<T>({ parts, schema, system, apiKey }: CallOptions): Promise<T> {
-  const key = apiKey ?? (await getApiKey())
+  const key = apiKey !== undefined ? cleanApiKey(apiKey) : await getApiKey()
   if (!key) throw new GeminiError('no-key', 'Ajoute ta clé API Gemini dans les Réglages pour utiliser l’IA.')
   if (!navigator.onLine) throw new GeminiError('offline', 'Pas de connexion internet : l’IA a besoin du réseau.')
 
@@ -73,18 +80,42 @@ export async function askGemini<T>({ parts, schema, system, apiKey }: CallOption
 }
 
 async function post(model: string, key: string, body: object): Promise<Response> {
+  const url = `${API}/${model}:generateContent`
+  const json = JSON.stringify(body)
   try {
-    return await fetch(`${API}/${model}:generateContent`, {
+    // Envoi normal : clé dans l'en-tête (méthode recommandée par Google).
+    return await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(60000),
+      body: json,
+      signal: timeout(60000),
     })
-  } catch (e) {
-    const timeout = e instanceof DOMException && e.name === 'TimeoutError'
-    throw new GeminiError('offline', timeout ? 'Gemini met trop de temps à répondre. Réessaie.' : 'Impossible de joindre Gemini. Vérifie ta connexion.')
+  } catch (first) {
+    if (isTimeout(first)) throw new GeminiError('offline', 'Gemini met trop de temps à répondre. Réessaie.')
+    try {
+      // Secours : requête « simple » (clé dans l'adresse, corps en texte brut, que Gemini lit comme du JSON).
+      // Le navigateur l'envoie sans vérification préalable : contourne un blocage de l'en-tête ou du CORS.
+      return await fetch(`${url}?key=${encodeURIComponent(key)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+        body: json,
+        signal: timeout(60000),
+      })
+    } catch (second) {
+      if (isTimeout(second)) throw new GeminiError('offline', 'Gemini met trop de temps à répondre. Réessaie.')
+      const detail = second instanceof Error ? `${second.name} : ${second.message}` : String(second)
+      throw new GeminiError('offline', `Impossible de joindre Gemini. Vérifie ta connexion. (Détail technique : ${detail})`)
+    }
   }
 }
+
+/** Délai maximal d'un appel (avec repli si AbortSignal.timeout n'existe pas). */
+function timeout(ms: number): AbortSignal | undefined {
+  if (typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal) return AbortSignal.timeout(ms)
+  return undefined
+}
+
+const isTimeout = (e: unknown) => e instanceof DOMException && e.name === 'TimeoutError'
 
 /** Traduit une erreur HTTP de Gemini en message clair. */
 async function toError(res: Response): Promise<GeminiError> {
