@@ -52,16 +52,15 @@ export function JournalScreen({ date, onDateChange, onAdd, onSettings }: Props) 
   return (
     <>
       {/* En-tête : ‹ date › et menu « … » */}
-      <header className="pt-safe sticky top-0 z-20 bg-bg">
-        <div className="flex h-14 items-center px-1">
-          <div className="w-11" />
-          <div className="flex flex-1 items-center justify-center">
+      <header className="pt-header sticky top-0 z-20 bg-bg">
+        <div className="flex h-12 items-center px-1">
+          <div className="flex min-w-0 flex-1 items-center justify-center">
             <button onClick={() => onDateChange(addDays(date, -1))} aria-label="Jour précédent" className="pressable grid size-11 place-items-center text-muted">
               <IconChevronLeft width={22} height={22} strokeWidth={2.4} />
             </button>
-            <button onClick={() => setCalendar(true)} className="pressable flex min-w-[150px] flex-col items-center">
-              <span className="text-[12px] leading-none font-medium text-muted">{rel ?? ' '}</span>
-              <span className="mt-0.5 text-[17px] font-semibold">{shortDate(fromKey(date))}</span>
+            <button onClick={() => setCalendar(true)} className="pressable flex min-h-11 items-center px-2 text-[17px] font-semibold whitespace-nowrap">
+              {rel && <span className="text-[15px] font-normal text-muted">{rel} ·&nbsp;</span>}
+              {shortDate(fromKey(date))}
             </button>
             <button onClick={() => onDateChange(addDays(date, 1))} aria-label="Jour suivant" className="pressable grid size-11 place-items-center text-muted">
               <IconChevronRight width={22} height={22} strokeWidth={2.4} />

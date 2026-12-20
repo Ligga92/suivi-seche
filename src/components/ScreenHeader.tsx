@@ -10,7 +10,7 @@ interface Props {
 /** Grand titre façon iOS, avec accès aux Réglages en haut à droite. */
 export function ScreenHeader({ title, subtitle, onSettings }: Props) {
   return (
-    <header className="pt-safe px-5">
+    <header className="pt-header px-5">
       <div className="flex h-11 items-center justify-end">
         {onSettings && (
           <button onClick={onSettings} aria-label="Réglages" className="pressable -mr-2 grid size-11 place-items-center text-muted">

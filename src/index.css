@@ -57,5 +57,8 @@
 @utility app-frame { position: fixed; top: 0; left: 0; right: 0; height: 100dvh; }
 
 @utility pt-safe { padding-top: env(safe-area-inset-top); }
+/* En-têtes : 16 px de plus sous la barre d'état, pour sortir de la zone floue
+   qu'iOS dessine automatiquement sous l'heure et la batterie. */
+@utility pt-header { padding-top: calc(env(safe-area-inset-top) + 16px); }
 @utility pb-safe { padding-bottom: env(safe-area-inset-bottom); }
 @utility no-scrollbar { scrollbar-width: none; &::-webkit-scrollbar { display: none; } }

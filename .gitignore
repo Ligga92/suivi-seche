@@ -7,3 +7,6 @@ scripts/.cache
 
 # Cahier des charges personnel : reste sur le PC, jamais publié
 CLAUDE.md
+
+# Captures envoyées pour le débogage
+/preview*
