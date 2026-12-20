@@ -10,6 +10,8 @@ import { QuickAddSheet, type NewProduct } from './screens/add/QuickAddSheet'
 import { JournalScreen } from './screens/journal/JournalScreen'
 import { BodyScreen, CoachScreen, StatsScreen } from './screens/Placeholders'
 import { SettingsScreen } from './screens/SettingsScreen'
+import { AiMealSheet, type AiMode } from './screens/ai/AiMealSheet'
+import { LabelSheet } from './screens/ai/LabelSheet'
 
 // Le scanner (et sa bibliothèque de lecture, ~500 Ko) n'est chargé qu'à la première ouverture.
 const ScannerScreen = lazy(() => import('./screens/scan/ScannerScreen').then((m) => ({ default: m.ScannerScreen })))
@@ -31,6 +33,9 @@ export default function App() {
   const [scanOpen, setScanOpen] = useState(false)
   // Produit scanné inconnu, à créer via l'ajout rapide.
   const [newProduct, setNewProduct] = useState<NewProduct | null>(null)
+  // IA : lecture d'étiquette (avec code-barres éventuel) et repas en photo / texte.
+  const [label, setLabel] = useState<{ open: boolean; barcode?: string }>({ open: false })
+  const [ai, setAi] = useState<{ open: boolean; mode: AiMode }>({ open: false, mode: 'photo' })
 
   const openSettings = () => setSettingsOpen(true)
   const openAdd = (m: MealSlot) => {
@@ -68,6 +73,8 @@ export default function App() {
           setQuickOpen(true)
         }}
         onScan={() => setScanOpen(true)}
+        onAiPhoto={() => setAi({ open: true, mode: 'photo' })}
+        onLabel={() => setLabel({ open: true })}
       />
       <QuickAddSheet
         open={quickOpen}
@@ -88,6 +95,27 @@ export default function App() {
         }}
       />
 
+      <LabelSheet
+        open={label.open}
+        barcode={label.barcode}
+        onClose={() => setLabel({ open: false })}
+        onSaved={(draft) => setFood({ kind: 'add', draft, date, meal })}
+        onSettings={openSettings}
+      />
+      <AiMealSheet
+        open={ai.open}
+        initialMode={ai.mode}
+        date={date}
+        meal={meal}
+        onMealChange={setMeal}
+        onClose={() => setAi((a) => ({ ...a, open: false }))}
+        onAdded={() => {
+          setAddOpen(false)
+          setTab('journal')
+        }}
+        onSettings={openSettings}
+      />
+
       {scanOpen && (
         <Suspense fallback={<div className="app-frame z-[55] bg-black" />}>
         <ScannerScreen
@@ -101,6 +129,10 @@ export default function App() {
             setAddOpen(false)
             setNewProduct({ barcode, name, brand })
             setQuickOpen(true)
+          }}
+          onLabel={(barcode) => {
+            setScanOpen(false)
+            setLabel({ open: true, barcode })
           }}
         />
         </Suspense>

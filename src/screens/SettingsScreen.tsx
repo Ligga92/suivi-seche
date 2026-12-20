@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Group, NumberRow, Row, Segmented } from '../components/Group'
+import { GeminiSettings } from './GeminiSettings'
 import { IconChevronLeft } from '../components/icons'
 import { DEFAULT_GOALS, updateGoals, updateProfile, useSettings } from '../db/settings'
 import { carbsGoal } from '../lib/nutrition'
@@ -20,7 +21,7 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
   const carbsTraining = carbsGoal(goals.kcalTraining, goals.protein, goals.fat)
 
   return (
-    <div className="animate-push-in app-frame z-40 flex flex-col bg-bg">
+    <div className="animate-push-in app-frame z-[58] flex flex-col bg-bg">
       {/* Barre de navigation */}
       <div className="pt-header border-b border-sep/60 bg-bg">
         <div className="relative flex h-11 items-center justify-center">
@@ -74,6 +75,8 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
               />
             </Row>
           </Group>
+
+          <GeminiSettings />
 
           <Group>
             <button

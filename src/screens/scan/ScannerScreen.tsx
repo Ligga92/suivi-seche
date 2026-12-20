@@ -19,6 +19,8 @@ interface Props {
   onFound: (d: FoodDraft) => void
   /** Produit inconnu : le créer à la main, le code-barres lui sera rattaché. */
   onCreate: (code: string, name?: string, brand?: string) => void
+  /** Produit inconnu : lire son étiquette avec l'IA. */
+  onLabel: (code: string) => void
 }
 
 /** Formats des produits alimentaires uniquement : lecture plus rapide et moins d'erreurs. */
@@ -30,7 +32,7 @@ const hints = new Map<DecodeHintType, unknown>([
  * Scanner de code-barres plein écran (caméra arrière en direct).
  * Ordre de recherche : Mes aliments → Open Food Facts → « Produit inconnu ».
  */
-export function ScannerScreen({ onClose, onFound, onCreate }: Props) {
+export function ScannerScreen({ onClose, onFound, onCreate, onLabel }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const controls = useRef<IScannerControls | null>(null)
   const [state, setState] = useState<State>({ step: 'scan' })
@@ -208,14 +210,14 @@ export function ScannerScreen({ onClose, onFound, onCreate }: Props) {
               Le code <span className="tabular text-white">{state.code}</span> sera rattaché à l'aliment que tu crées.
             </p>
             <button
-              disabled
-              className="pressable mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-white/8 text-[16px] font-semibold text-white disabled:opacity-45"
+              onClick={() => onLabel(state.code)}
+              className="pressable mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-accent text-[16px] font-semibold text-white"
             >
-              <IconLabel width={20} height={20} /> Scanner l'étiquette <span className="text-[13px] font-normal text-muted">· phase 6</span>
+              <IconLabel width={20} height={20} /> Scanner l'étiquette
             </button>
             <button
               onClick={() => onCreate(state.code, state.name, state.brand)}
-              className="pressable mt-2 min-h-12 w-full rounded-xl bg-accent text-[16px] font-semibold text-white"
+              className="pressable mt-2 min-h-12 w-full rounded-xl bg-white/8 text-[16px] font-semibold text-white"
             >
               Saisir les valeurs à la main
             </button>

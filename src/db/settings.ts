@@ -48,3 +48,11 @@ export async function updateProfile(patch: Partial<Profile>): Promise<void> {
     await db.settings.put({ ...s, profile: { ...DEFAULT_PROFILE, ...s.profile, ...patch } })
   })
 }
+
+/** Enregistre (ou efface, avec une chaîne vide) la clé API Gemini. Elle ne quitte jamais le téléphone. */
+export async function setGeminiApiKey(key: string): Promise<void> {
+  await db.transaction('rw', db.settings, async () => {
+    const s = (await db.settings.get('app')) ?? DEFAULT_SETTINGS
+    await db.settings.put({ ...s, geminiApiKey: key.trim() || undefined })
+  })
+}

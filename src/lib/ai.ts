@@ -1,0 +1,164 @@
+/** Les tâches confiées à Gemini : étiquette, assiette en photo, repas décrit en texte. */
+import type { Nutrients } from '../db/types'
+import { blobToBase64, compressImage } from './image'
+import { askGemini, type Part } from './gemini'
+
+/* ---------- Schémas JSON communs ---------- */
+
+const NUTRIENT_PROPS = {
+  kcal: { type: 'number', description: 'Énergie en kcal' },
+  protein: { type: 'number', description: 'Protéines en g' },
+  carbs: { type: 'number', description: 'Glucides en g' },
+  fat: { type: 'number', description: 'Lipides en g' },
+  fiber: { type: 'number', description: 'Fibres en g (omettre si absent)' },
+  sugars: { type: 'number', description: 'dont sucres en g (omettre si absent)' },
+  salt: { type: 'number', description: 'Sel en g (omettre si absent)' },
+  satFat: { type: 'number', description: 'dont acides gras saturés en g (omettre si absent)' },
+}
+const NUTRIENTS_REQUIRED = ['kcal', 'protein', 'carbs', 'fat']
+
+type RawNutrients = { kcal: number; protein: number; carbs: number; fat: number; fiber?: number | null; sugars?: number | null; salt?: number | null; satFat?: number | null }
+
+/** Nettoie des valeurs renvoyées par l'IA (null → absent, négatifs → 0, arrondi). */
+export function cleanNutrients(v: RawNutrients): Nutrients {
+  const c = (x: number | null | undefined) =>
+    x === null || x === undefined || !Number.isFinite(x) ? undefined : Math.max(0, Math.round(x * 100) / 100)
+  return {
+    kcal: c(v.kcal) ?? 0, protein: c(v.protein) ?? 0, carbs: c(v.carbs) ?? 0, fat: c(v.fat) ?? 0,
+    fiber: c(v.fiber), sugars: c(v.sugars), salt: c(v.salt), satFat: c(v.satFat),
+  }
+}
+
+async function imagePart(photo: Blob): Promise<Part> {
+  // 1280 px suffisent pour lire une étiquette ou reconnaître un plat, et l'envoi reste léger.
+  const jpeg = await compressImage(photo, 1280, 0.8)
+  return { inline_data: { mime_type: 'image/jpeg', data: await blobToBase64(jpeg) } }
+}
+
+/* ---------- 1. Étiquette nutritionnelle ---------- */
+
+export interface LabelColumn {
+  /** Intitulé tel qu'affiché, ex. « Pour 100 g », « Par portion (30 g) », « Préparé ». */
+  label: string
+  /** Poids (g ou ml) auquel la colonne se rapporte : 100 pour « pour 100 g », 30 pour une portion de 30 g. Null si inconnu. */
+  basisGrams: number | null
+  values: Nutrients
+}
+
+export interface LabelResult {
+  name?: string
+  brand?: string
+  /** Taille de portion indiquée sur l'emballage, en g. */
+  servingGrams?: number
+  columns: LabelColumn[]
+}
+
+const LABEL_SCHEMA = {
+  type: 'object',
+  properties: {
+    name: { type: 'string', description: 'Nom du produit (omettre si non visible)' },
+    brand: { type: 'string', description: 'Marque (omettre si non visible)' },
+    servingGrams: { type: 'number', description: 'Taille de la portion indiquée, en grammes (omettre si absente)' },
+    columns: {
+      type: 'array',
+      description: 'Chaque colonne de valeurs du tableau, séparément',
+      items: {
+        type: 'object',
+        properties: {
+          label: { type: 'string', description: 'Intitulé de la colonne, en français, ex. « Pour 100 g », « Par portion (30 g) »' },
+          basisGrams: { type: 'number', description: 'Poids en g (ou ml) de la colonne : 100 pour « pour 100 g » (omettre si inconnu)' },
+          ...NUTRIENT_PROPS,
+        },
+        required: ['label', ...NUTRIENTS_REQUIRED],
+      },
+    },
+  },
+  required: ['columns'],
+}
+
+export async function readLabel(photo: Blob): Promise<LabelResult> {
+  type Raw = { name?: string | null; brand?: string | null; servingGrams?: number | null; columns: Array<RawNutrients & { label: string; basisGrams?: number | null }> }
+  const r = await askGemini<Raw>({
+    system:
+      'Tu lis des tableaux de valeurs nutritionnelles sur des emballages alimentaires. ' +
+      'Recopie exactement les chiffres imprimés, sans rien inventer. Renvoie chaque colonne séparément ' +
+      '(pour 100 g, par portion, produit préparé…). Si seuls les kJ sont indiqués, convertis en kcal (÷ 4,184). ' +
+      'Si le sodium est indiqué au lieu du sel, sel = sodium × 2,5. Omets une valeur absente.',
+    parts: [await imagePart(photo), { text: 'Lis ce tableau nutritionnel.' }],
+    schema: LABEL_SCHEMA,
+  })
+  return {
+    name: r.name?.trim() || undefined,
+    brand: r.brand?.trim() || undefined,
+    servingGrams: r.servingGrams && r.servingGrams > 0 ? r.servingGrams : undefined,
+    columns: (r.columns ?? []).map((c) => ({
+      label: c.label,
+      basisGrams: c.basisGrams && c.basisGrams > 0 ? c.basisGrams : null,
+      values: cleanNutrients(c),
+    })),
+  }
+}
+
+/* ---------- 2 et 3. Repas : photo d'assiette ou description texte ---------- */
+
+export interface MealItem {
+  name: string
+  /** Quantité estimée, en g. */
+  grams: number
+  /** Valeurs pour 100 g (pour recalculer quand on change la quantité). */
+  per100g: Nutrients
+}
+
+const MEAL_SCHEMA = {
+  type: 'object',
+  properties: {
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: 'Nom de l’aliment en français, précis (ex. « Riz basmati cuit »)' },
+          grams: { type: 'number', description: 'Quantité estimée en grammes (poids cuit si cuit)' },
+          per100g: {
+            type: 'object',
+            description: 'Valeurs nutritionnelles pour 100 g de cet aliment tel que consommé',
+            properties: NUTRIENT_PROPS,
+            required: NUTRIENTS_REQUIRED,
+          },
+        },
+        required: ['name', 'grams', 'per100g'],
+      },
+    },
+  },
+  required: ['items'],
+}
+
+const MEAL_SYSTEM =
+  'Tu es un diététicien qui estime le contenu d’un repas. Décompose-le en aliments distincts ' +
+  '(féculent, protéine, légumes, sauce, matière grasse de cuisson…). Pour chacun, estime la quantité en grammes ' +
+  '(poids tel que mangé) et donne des valeurs pour 100 g réalistes, proches de la table Ciqual de l’Anses. ' +
+  'Tiens compte des précisions de l’utilisateur (quantités, cuisson, huile). Noms en français.'
+
+type RawMeal = { items: Array<{ name: string; grams: number; per100g: RawNutrients }> }
+
+const toItems = (r: RawMeal): MealItem[] =>
+  (r.items ?? [])
+    .filter((i) => i.name?.trim())
+    .map((i) => ({ name: i.name.trim(), grams: Math.max(1, Math.round(i.grams || 100)), per100g: cleanNutrients(i.per100g) }))
+
+export async function analyzePlate(photo: Blob, note: string): Promise<MealItem[]> {
+  const text = note.trim()
+    ? `Estime le contenu de cette assiette. Précisions : ${note.trim()}`
+    : 'Estime le contenu de cette assiette.'
+  return toItems(await askGemini<RawMeal>({ system: MEAL_SYSTEM, parts: [await imagePart(photo), { text }], schema: MEAL_SCHEMA }))
+}
+
+export async function analyzeDescription(description: string): Promise<MealItem[]> {
+  return toItems(
+    await askGemini<RawMeal>({
+      system: MEAL_SYSTEM,
+      parts: [{ text: `Voici ce que j’ai mangé : ${description.trim()}` }],
+      schema: MEAL_SCHEMA,
+    }),
+  )
+}

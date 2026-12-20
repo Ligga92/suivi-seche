@@ -35,12 +35,14 @@ interface Props {
   onClose: () => void
   onQuickAdd: () => void
   onScan: () => void
+  onAiPhoto: () => void
+  onLabel: () => void
   /** Ouvre la fiche aliment pour choisir la quantité. */
   onOpenFood: (d: FoodDraft) => void
 }
 
 /** Panneau « Ajouter au … » ouvert par le bouton +. */
-export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, onScan, onOpenFood }: Props) {
+export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, onScan, onAiPhoto, onLabel, onOpenFood }: Props) {
   const [query, setQuery] = useState('')
   const [tab, setTab] = useState<ListTab>('recent')
   const recents = useRecents()
@@ -143,8 +145,8 @@ export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, 
           <>
             <div className="mt-2 grid grid-cols-2 gap-2.5">
               <Action Icon={IconBarcode} label="Scanner un code-barres" color="var(--color-carbs)" onClick={onScan} />
-              <Action Icon={IconCamera} label="Photo IA" color="var(--color-fiber)" soon="Phase 6" />
-              <Action Icon={IconLabel} label="Scanner une étiquette" color="var(--color-protein)" soon="Phase 6" />
+              <Action Icon={IconCamera} label="Photo IA" color="var(--color-fiber)" sub="ou décrire en texte" onClick={onAiPhoto} />
+              <Action Icon={IconLabel} label="Scanner une étiquette" color="var(--color-protein)" onClick={onLabel} />
               <Action Icon={IconBolt} label="Ajout rapide" color="var(--color-kcal)" onClick={onQuickAdd} />
             </div>
 
@@ -172,12 +174,12 @@ export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, 
 
 const Empty = ({ text }: { text: string }) => <p className="px-6 py-8 text-center text-[15px] leading-snug text-muted">{text}</p>
 
-function Action({ Icon, label, color, onClick, soon }: {
+function Action({ Icon, label, color, onClick, sub }: {
   Icon: ComponentType<SVGProps<SVGSVGElement>>
   label: string
   color: string
   onClick?: () => void
-  soon?: string
+  sub?: string
 }) {
   return (
     <button
@@ -190,7 +192,7 @@ function Action({ Icon, label, color, onClick, soon }: {
       </span>
       <span className="mt-2 text-[15px] leading-tight font-semibold">
         {label}
-        {soon && <span className="block text-[12px] font-normal text-muted">{soon}</span>}
+        {sub && <span className="block text-[12px] font-normal text-muted">{sub}</span>}
       </span>
     </button>
   )
