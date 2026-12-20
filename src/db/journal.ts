@@ -1,0 +1,71 @@
+/** Lecture et écriture du journal (entrées et données du jour). */
+import { useLiveQuery } from 'dexie-react-hooks'
+import { db } from './db'
+import type { Day, DayKey, Entry, MealSlot } from './types'
+import { scale } from '../lib/nutrition'
+
+/** Entrées d'un jour, en direct. `undefined` pendant le chargement. */
+export function useEntries(date: DayKey): Entry[] | undefined {
+  return useLiveQuery(() => db.entries.where('date').equals(date).sortBy('createdAt'), [date])
+}
+
+/** Données du jour (séance, eau, pas, sommeil), avec des valeurs par défaut. */
+export function useDay(date: DayKey): Day {
+  const d = useLiveQuery(() => db.days.get(date), [date])
+  return { date, training: false, waterMl: 0, ...d }
+}
+
+export async function patchDay(date: DayKey, patch: Partial<Omit<Day, 'date'>>): Promise<void> {
+  await db.transaction('rw', db.days, async () => {
+    const d = await db.days.get(date)
+    await db.days.put({ date, training: false, waterMl: 0, ...d, ...patch })
+  })
+}
+
+/** Ce qu'il faut pour créer une entrée ; les totaux sont calculés ici. */
+export type NewEntry = Omit<Entry, 'id' | 'createdAt' | 'totals'>
+
+export async function addEntry(e: NewEntry): Promise<number> {
+  return db.transaction('rw', db.entries, db.foods, async () => {
+    const id = await db.entries.add({ ...e, totals: scale(e.per100g, e.grams), createdAt: Date.now() })
+    // Statistiques d'usage de l'aliment (pour « Récents » et le tri).
+    if (e.foodId) {
+      const f = await db.foods.get(e.foodId)
+      if (f) await db.foods.update(e.foodId, { useCount: f.useCount + 1, lastUsedAt: Date.now() })
+    }
+    return id as number
+  })
+}
+
+/** Modifie quantité et/ou moment. Les valeurs pour 100 g restent celles figées à l'ajout. */
+export async function updateEntry(id: number, patch: { grams?: number; meal?: MealSlot }): Promise<void> {
+  const e = await db.entries.get(id)
+  if (!e) return
+  const grams = patch.grams ?? e.grams
+  await db.entries.update(id, { ...patch, grams, totals: scale(e.per100g, grams) })
+}
+
+export async function deleteEntries(ids: number[]): Promise<Entry[]> {
+  return db.transaction('rw', db.entries, async () => {
+    const removed = (await db.entries.bulkGet(ids)).filter((e): e is Entry => !!e)
+    await db.entries.bulkDelete(ids)
+    return removed
+  })
+}
+
+/** Remet des entrées supprimées (bouton « Annuler »). */
+export async function restoreEntries(entries: Entry[]): Promise<void> {
+  await db.entries.bulkPut(entries)
+}
+
+/** Copie toutes les entrées d'un jour vers un autre (nouvelles entrées, mêmes moments). */
+export async function copyDay(from: DayKey, to: DayKey): Promise<number> {
+  const src = await db.entries.where('date').equals(from).sortBy('createdAt')
+  const now = Date.now()
+  await db.entries.bulkAdd(src.map(({ id: _id, ...e }, i) => ({ ...e, date: to, createdAt: now + i })))
+  return src.length
+}
+
+export async function hasEntries(date: DayKey): Promise<boolean> {
+  return (await db.entries.where('date').equals(date).count()) > 0
+}

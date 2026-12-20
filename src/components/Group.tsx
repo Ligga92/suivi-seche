@@ -32,9 +32,12 @@ export function Row({ label, dot, children }: { label: ReactNode; dot?: string; 
 
 interface NumberRowProps {
   label: ReactNode
-  value: number
+  /** `undefined` = pas encore renseigné (affiche « — »). */
+  value: number | undefined
   unit: string
   onCommit: (v: number) => void
+  /** Si fourni, vider le champ efface la valeur. */
+  onClear?: () => void
   min?: number
   max?: number
   /** Nombre de décimales autorisées. */
@@ -46,8 +49,9 @@ interface NumberRowProps {
  * Ligne avec un nombre modifiable. La valeur est enregistrée quand on quitte le champ
  * (ou touche « OK »). Une valeur hors limites est refusée et l'ancienne revient.
  */
-export function NumberRow({ label, value, unit, onCommit, min = 0, max = 100000, decimals = 0, dot }: NumberRowProps) {
-  const show = (v: number) => (decimals ? String(v).replace('.', ',') : String(Math.round(v)))
+export function NumberRow({ label, value, unit, onCommit, onClear, min = 0, max = 100000, decimals = 0, dot }: NumberRowProps) {
+  const show = (v: number | undefined) =>
+    v === undefined ? '' : decimals ? String(v).replace('.', ',') : String(Math.round(v))
   const [text, setText] = useState(show(value))
   const [focused, setFocused] = useState(false)
 
@@ -58,6 +62,10 @@ export function NumberRow({ label, value, unit, onCommit, min = 0, max = 100000,
 
   const commit = () => {
     setFocused(false)
+    if (text.trim() === '' && onClear) {
+      if (value !== undefined) onClear()
+      return
+    }
     const n = Number(text.replace(',', '.').replace(/\s/g, ''))
     if (text.trim() === '' || !Number.isFinite(n) || n < min || n > max) {
       setText(show(value))
@@ -74,13 +82,14 @@ export function NumberRow({ label, value, unit, onCommit, min = 0, max = 100000,
       <span className="flex-1 text-[17px]">{label}</span>
       <input
         value={text}
+        placeholder="—"
         inputMode={decimals ? 'decimal' : 'numeric'}
         enterKeyHint="done"
         onFocus={(e) => { setFocused(true); e.currentTarget.select() }}
         onChange={(e) => setText(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-        className="tabular w-24 bg-transparent text-right font-semibold text-white outline-none focus:text-accent"
+        className="tabular w-24 bg-transparent text-right font-semibold text-white outline-none placeholder:text-muted focus:text-accent"
       />
       <span className="w-9 text-[15px] text-muted">{unit}</span>
     </label>

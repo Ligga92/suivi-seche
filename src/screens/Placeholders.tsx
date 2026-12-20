@@ -1,18 +1,10 @@
 import { EmptyState } from '../components/EmptyState'
-import { IconBody, IconCoach, IconJournal, IconStats } from '../components/icons'
+import { IconBody, IconCoach, IconStats } from '../components/icons'
 import { ScreenHeader } from '../components/ScreenHeader'
-import { shortDate } from '../lib/format'
 
 /* Écrans provisoires : leur contenu arrive dans les phases suivantes. */
 
 type P = { onSettings: () => void }
-
-export const JournalScreen = ({ onSettings }: P) => (
-  <>
-    <ScreenHeader title="Journal" subtitle={shortDate(new Date())} onSettings={onSettings} />
-    <EmptyState icon={<IconJournal width={30} height={30} />} title="Le journal arrive bientôt" text="Anneaux, eau, repas et ajout d'aliments : phase 2." />
-  </>
-)
 
 export const StatsScreen = ({ onSettings }: P) => (
   <>

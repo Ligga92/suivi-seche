@@ -79,6 +79,11 @@ export interface Entry {
   ciqualCode?: string
   recipeId?: number
   grams: number
+  /**
+   * Ajout rapide sans poids : la quantité se compte en portions.
+   * Convention : 1 portion = 100 « g » virtuels, et per100g = valeurs d'une portion.
+   */
+  portionOnly?: boolean
   /** Valeurs pour 100 g au moment de l'ajout (permet de recalculer si on change la quantité). */
   per100g: Nutrients
   /** Valeurs totales pour la quantité. */

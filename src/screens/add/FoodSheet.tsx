@@ -1,0 +1,243 @@
+import { useLiveQuery } from 'dexie-react-hooks'
+import { useEffect, useMemo, useState } from 'react'
+import { BottomSheet } from '../../components/BottomSheet'
+import { Chips } from '../../components/Chips'
+import { IconChevronDown, IconMinus, IconPlus, IconStar } from '../../components/icons'
+import { SourceBadge } from '../../components/SourceBadge'
+import { db } from '../../db/db'
+import { addEntry, deleteEntries, restoreEntries, updateEntry, useDay } from '../../db/journal'
+import { useSettings } from '../../db/settings'
+import type { DayKey, Entry, FoodSource, MealSlot, Nutrients, Portion } from '../../db/types'
+import { fmt, fmt1 } from '../../lib/format'
+import { MEAL_ORDER, MEAL_SHORT, MEAL_TO } from '../../lib/meals'
+import { dayTargets, scale } from '../../lib/nutrition'
+import { showToast } from '../../lib/toast'
+
+/** Ce qu'on sait d'un aliment avant de l'ajouter. */
+export interface FoodDraft {
+  name: string
+  brand?: string
+  source: FoodSource
+  per100g: Nutrients
+  portions: Portion[]
+  defaultGrams?: number
+  foodId?: number
+  ciqualCode?: string
+  portionOnly?: boolean
+}
+
+export type FoodTarget =
+  | { kind: 'add'; draft: FoodDraft; date: DayKey; meal: MealSlot }
+  | { kind: 'edit'; entry: Entry }
+
+interface Unit { key: string; label: string; grams: number }
+
+function unitsFor(d: FoodDraft): Unit[] {
+  if (d.portionOnly) return [{ key: 'portion', label: 'Portion', grams: 100 }]
+  return [
+    ...d.portions.map((p) => ({ key: `p:${p.label}`, label: `${p.label} · ${fmt(p.grams)} g`, grams: p.grams })),
+    { key: 'g', label: 'g', grams: 1 },
+    { key: '100g', label: '100 g', grams: 100 },
+  ]
+}
+
+const parse = (s: string) => {
+  const n = Number(s.replace(',', '.'))
+  return Number.isFinite(n) ? n : 0
+}
+const show = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',')
+
+/**
+ * Fiche aliment : choisir moment et quantité, voir l'apport et le % de l'objectif du jour.
+ * Sert à ajouter un aliment (mode « add ») ou à modifier une entrée du journal (mode « edit »).
+ */
+export function FoodSheet({ target, onClose }: { target: FoodTarget | null; onClose: () => void }) {
+  // On garde le dernier contenu pendant l'animation de fermeture.
+  const [last, setLast] = useState<FoodTarget | null>(target)
+  useEffect(() => { if (target) setLast(target) }, [target])
+  return (
+    <BottomSheet open={!!target} onClose={onClose}>
+      {last && <FoodSheetBody key={last.kind === 'edit' ? `e${last.entry.id}` : `a${last.draft.name}`} target={last} onClose={onClose} />}
+    </BottomSheet>
+  )
+}
+
+function FoodSheetBody({ target, onClose }: { target: FoodTarget; onClose: () => void }) {
+  const draft: FoodDraft = target.kind === 'add' ? target.draft : { ...target.entry, portions: [] }
+  const date = target.kind === 'add' ? target.date : target.entry.date
+  const units = useMemo(() => unitsFor(draft), [draft.portionOnly, draft.portions.length])
+
+  // Unité et quantité de départ.
+  const initial = useMemo(() => {
+    if (target.kind === 'edit') {
+      const e = target.entry
+      return e.portionOnly ? { unit: units[0], qty: e.grams / 100 } : { unit: units.find((u) => u.key === 'g')!, qty: e.grams }
+    }
+    const p = draft.portions.find((x) => x.grams === draft.defaultGrams) ?? draft.portions[0]
+    if (draft.portionOnly) return { unit: units[0], qty: 1 }
+    if (p) return { unit: units.find((u) => u.key === `p:${p.label}`)!, qty: 1 }
+    return { unit: units.find((u) => u.key === 'g')!, qty: draft.defaultGrams ?? 100 }
+  }, [])
+
+  const [unit, setUnit] = useState<Unit>(initial.unit)
+  const [qtyText, setQtyText] = useState(show(initial.qty))
+  const [meal, setMeal] = useState<MealSlot>(target.kind === 'add' ? target.meal : target.entry.meal)
+  const [more, setMore] = useState(false)
+
+  const qty = parse(qtyText)
+  const grams = Math.round(qty * unit.grams * 10) / 10
+  const totals = scale(draft.per100g, grams)
+
+  const { goals } = useSettings()
+  const day = useDay(date)
+  const t = dayTargets(goals, day.training)
+
+  const food = useLiveQuery(() => (draft.foodId ? db.foods.get(draft.foodId) : undefined), [draft.foodId])
+
+  // Changer d'unité garde le même poids (ex. 150 g → 1,5 × 100 g).
+  const pickUnit = (key: string) => {
+    const u = units.find((x) => x.key === key)!
+    setQtyText(show(Math.round((grams / u.grams) * 100) / 100))
+    setUnit(u)
+  }
+  const step = unit.grams === 1 ? 10 : 0.5
+  const bump = (dir: 1 | -1) => setQtyText(show(Math.max(0, Math.round((qty + dir * step) / step) * step)))
+
+  const save = async () => {
+    if (grams <= 0) return
+    if (target.kind === 'add') {
+      const d = target.draft
+      await addEntry({
+        date, meal, name: d.name, brand: d.brand, source: d.source, foodId: d.foodId,
+        ciqualCode: d.ciqualCode, grams, per100g: d.per100g, portionOnly: d.portionOnly,
+      })
+      showToast(`Ajouté ${MEAL_TO[meal]}`)
+    } else {
+      await updateEntry(target.entry.id!, { grams, meal })
+    }
+    onClose()
+  }
+
+  const remove = async () => {
+    if (target.kind !== 'edit') return
+    const removed = await deleteEntries([target.entry.id!])
+    onClose()
+    showToast('Aliment supprimé', { label: 'Annuler', run: () => restoreEntries(removed) })
+  }
+
+  const pct = (v: number, goal: number) => (goal > 0 ? Math.round((v / goal) * 100) : 0)
+
+  return (
+    <div className="pt-2">
+      {/* En-tête */}
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-[22px] leading-tight font-bold">{draft.name}</h2>
+          <div className="mt-1 flex items-center gap-2 text-[15px] text-muted">
+            {draft.brand && <span className="truncate">{draft.brand}</span>}
+            <SourceBadge source={draft.source} />
+          </div>
+        </div>
+        {food && (
+          <button
+            onClick={() => db.foods.update(food.id!, { favorite: food.favorite ? 0 : 1 })}
+            aria-label={food.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}
+            className={`pressable -mt-1 -mr-2 grid size-11 place-items-center ${food.favorite ? 'text-carbs' : 'text-muted'}`}
+          >
+            <IconStar filled={!!food.favorite} width={26} height={26} />
+          </button>
+        )}
+      </div>
+
+      <Label>Moment</Label>
+      <Chips value={meal} onChange={setMeal} options={MEAL_ORDER.map((m) => ({ value: m, label: MEAL_SHORT[m] }))} />
+
+      <Label>Portion</Label>
+      {units.length > 1 && <Chips value={unit.key} onChange={pickUnit} options={units.map((u) => ({ value: u.key, label: u.label }))} />}
+      <div className="mt-3 flex items-center gap-3 rounded-2xl bg-card p-2">
+        <button onClick={() => bump(-1)} aria-label="Moins" className="pressable grid size-11 place-items-center rounded-xl bg-white/8">
+          <IconMinus width={20} height={20} strokeWidth={2.4} />
+        </button>
+        <div className="flex flex-1 items-baseline justify-center gap-1.5">
+          <input
+            value={qtyText}
+            onChange={(e) => setQtyText(e.target.value.replace(/[^\d.,]/g, ''))}
+            onFocus={(e) => e.currentTarget.select()}
+            inputMode="decimal"
+            aria-label="Quantité"
+            className="tabular w-24 bg-transparent text-center text-[28px] font-semibold outline-none"
+          />
+          <span className="text-[15px] text-muted">
+            {unit.key === 'g' ? 'g' : unit.key === 'portion' ? (qty > 1 ? 'portions' : 'portion') : `× ${unit.label}`}
+          </span>
+        </div>
+        <button onClick={() => bump(1)} aria-label="Plus" className="pressable grid size-11 place-items-center rounded-xl bg-white/8">
+          <IconPlus width={20} height={20} strokeWidth={2.4} />
+        </button>
+      </div>
+      {unit.key !== 'g' && !draft.portionOnly && <p className="tabular mt-1.5 text-center text-[13px] text-muted">= {fmt(grams)} g</p>}
+
+      {/* Récap : apport et % de l'objectif du jour */}
+      <div className="mt-5 grid grid-cols-4 gap-2">
+        <Tile label="Calories" value={fmt(totals.kcal)} unit="kcal" pct={pct(totals.kcal, t.kcal)} color="var(--color-kcal)" />
+        <Tile label="Protéines" value={fmt1(totals.protein)} unit="g" pct={pct(totals.protein, t.protein)} color="var(--color-protein)" />
+        <Tile label="Glucides" value={fmt1(totals.carbs)} unit="g" pct={pct(totals.carbs, t.carbs)} color="var(--color-carbs)" />
+        <Tile label="Lipides" value={fmt1(totals.fat)} unit="g" pct={pct(totals.fat, t.fat)} color="var(--color-fat)" />
+      </div>
+      <p className="mt-1.5 text-center text-[12px] text-muted">% de l'objectif du jour</p>
+
+      <button onClick={() => setMore(!more)} className="pressable mx-auto mt-1 flex min-h-11 items-center gap-1 px-3 text-[15px] text-muted">
+        Plus de nutriments
+        <IconChevronDown width={16} height={16} strokeWidth={2.4} className={`transition-transform ${more ? 'rotate-180' : ''}`} />
+      </button>
+      {more && (
+        <div className="animate-fade-in overflow-hidden rounded-2xl bg-card text-[15px]">
+          <NutrientLine label="Fibres" v={totals.fiber} />
+          <NutrientLine label="Sucres" v={totals.sugars} />
+          <NutrientLine label="Graisses saturées" v={totals.satFat} />
+          <NutrientLine label="Sel" v={totals.salt} last />
+        </div>
+      )}
+
+      {/* Actions, collées en bas du panneau */}
+      <div className="sticky bottom-0 -mx-4 mt-4 bg-card2 px-4 pt-2 pb-1">
+        <button
+          onClick={save}
+          disabled={grams <= 0}
+          className="pressable min-h-[52px] w-full rounded-2xl bg-accent text-[17px] font-semibold text-white disabled:opacity-40"
+        >
+          {target.kind === 'add' ? 'Ajouter' : 'Enregistrer'}
+        </button>
+        {target.kind === 'edit' && (
+          <button onClick={remove} className="pressable mt-1 min-h-11 w-full text-[17px] text-fat">
+            Supprimer du journal
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+const Label = ({ children }: { children: string }) => (
+  <p className="mt-5 mb-2 text-[13px] font-medium tracking-wide text-muted uppercase">{children}</p>
+)
+
+function Tile({ label, value, unit, pct, color }: { label: string; value: string; unit: string; pct: number; color: string }) {
+  return (
+    <div className="rounded-xl bg-card px-1 py-2.5 text-center">
+      <p className="text-[11px] font-medium" style={{ color }}>{label}</p>
+      <p className="tabular mt-0.5 text-[17px] leading-tight font-semibold">{value}</p>
+      <p className="text-[11px] text-muted">{unit}</p>
+      <p className="tabular mt-1 text-[12px] font-semibold text-white/80">{pct} %</p>
+    </div>
+  )
+}
+
+function NutrientLine({ label, v, last }: { label: string; v?: number; last?: boolean }) {
+  return (
+    <div className={`flex min-h-11 items-center justify-between px-4 ${last ? '' : 'border-b border-sep'}`}>
+      <span>{label}</span>
+      <span className="tabular text-muted">{v === undefined ? '—' : `${fmt1(v)} g`}</span>
+    </div>
+  )
+}
