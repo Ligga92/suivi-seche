@@ -173,3 +173,41 @@ export async function analyzeDescription(description: string, opts: AiOptions = 
     }, opts),
   )
 }
+
+/* ---------- 4. Recette (texte collé ou photo) ---------- */
+
+export interface RecipeResult {
+  name?: string
+  servings?: number
+  items: MealItem[]
+}
+
+const RECIPE_SCHEMA = {
+  type: 'object',
+  properties: {
+    name: { type: 'string', description: 'Nom de la recette en français (omettre si inconnu)' },
+    servings: { type: 'number', description: 'Nombre de portions indiqué par la recette (omettre si absent)' },
+    items: MEAL_SCHEMA.properties.items,
+  },
+  required: ['items'],
+}
+
+const RECIPE_SYSTEM =
+  'Tu extrais la liste des ingrédients d’une recette, avec leur quantité en grammes. ' +
+  'Convertis les unités (cuillère à soupe, verre, pièce, ml…) en grammes de façon réaliste ' +
+  '(ex. 1 œuf ≈ 55 g, 1 c. à soupe d’huile ≈ 12 g, 100 ml de lait ≈ 103 g). ' +
+  'Donne pour chaque ingrédient les valeurs pour 100 g tel qu’il est utilisé (cru si cru), proches de la table Ciqual de l’Anses. ' +
+  'Ignore les ingrédients sans apport (sel, poivre, eau, épices en très petite quantité). Noms en français.'
+
+export async function analyzeRecipe(input: { text?: string; photo?: Blob }, opts: AiOptions = {}): Promise<RecipeResult> {
+  const parts: Part[] = input.photo
+    ? [await imagePart(input.photo), { text: 'Extrais les ingrédients de cette recette.' }]
+    : [{ text: `Voici la recette :\n${input.text?.trim() ?? ''}` }]
+  type Raw = RawMeal & { name?: string | null; servings?: number | null }
+  const r = await ask<Raw>({ system: RECIPE_SYSTEM, parts, schema: RECIPE_SCHEMA }, opts)
+  return {
+    name: r.name?.trim() || undefined,
+    servings: r.servings && r.servings > 0 ? Math.round(r.servings * 2) / 2 : undefined,
+    items: toItems(r),
+  }
+}

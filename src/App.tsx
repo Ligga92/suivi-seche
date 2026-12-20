@@ -1,7 +1,10 @@
 import { lazy, Suspense, useState } from 'react'
 import { TabBar, type Tab } from './components/TabBar'
 import { Toast } from './components/Toast'
-import type { MealSlot } from './db/types'
+import { db } from './db/db'
+import { itemsFromEntries } from './db/meals'
+import type { MealSlot, Recipe, SavedMeal } from './db/types'
+import { draftFromRecipe } from './lib/foodDraft'
 import { todayKey } from './lib/date'
 import { mealForHour } from './lib/meals'
 import { AddSheet } from './screens/add/AddSheet'
@@ -12,6 +15,9 @@ import { BodyScreen, CoachScreen, StatsScreen } from './screens/Placeholders'
 import { SettingsScreen } from './screens/SettingsScreen'
 import { AiMealSheet, type AiMode } from './screens/ai/AiMealSheet'
 import { LabelSheet } from './screens/ai/LabelSheet'
+import { MealEditorSheet, type MealDraft } from './screens/meals/MealEditorSheet'
+import { MealSheet } from './screens/meals/MealSheet'
+import { RecipeEditorSheet } from './screens/meals/RecipeEditorSheet'
 
 // Le scanner (et sa bibliothèque de lecture, ~500 Ko) n'est chargé qu'à la première ouverture.
 const ScannerScreen = lazy(() => import('./screens/scan/ScannerScreen').then((m) => ({ default: m.ScannerScreen })))
@@ -37,7 +43,21 @@ export default function App() {
   const [label, setLabel] = useState<{ open: boolean; barcode?: string }>({ open: false })
   const [ai, setAi] = useState<{ open: boolean; mode: AiMode }>({ open: false, mode: 'photo' })
 
+  // Repas enregistrés et recettes.
+  const [mealSheet, setMealSheet] = useState<SavedMeal | null>(null)
+  const [mealDraft, setMealDraft] = useState<MealDraft | null>(null)
+  const [recipeEditor, setRecipeEditor] = useState<{ open: boolean; recipe?: Recipe }>({ open: false })
+
   const openSettings = () => setSettingsOpen(true)
+  /** Après un ajout au journal : on referme tout et on montre le journal. */
+  const showJournal = () => {
+    setAddOpen(false)
+    setTab('journal')
+  }
+  const editRecipe = async (id: number) => {
+    const recipe = await db.recipes.get(id)
+    if (recipe) setRecipeEditor({ open: true, recipe })
+  }
   const openAdd = (m: MealSlot) => {
     setMeal(m)
     setAddOpen(true)
@@ -51,7 +71,13 @@ export default function App() {
         className="no-scrollbar animate-fade-in h-full overflow-y-auto overscroll-contain pb-[calc(env(safe-area-inset-bottom)+90px)]"
       >
         <div className="mx-auto max-w-lg">
-          {tab === 'journal' && <JournalScreen date={date} onDateChange={setDate} onAdd={openAdd} onSettings={openSettings} />}
+          {tab === 'journal' && <JournalScreen
+              date={date}
+              onDateChange={setDate}
+              onAdd={openAdd}
+              onSettings={openSettings}
+              onSaveAsMeal={(entries) => setMealDraft({ items: itemsFromEntries(entries) })}
+            />}
           {tab === 'stats' && <StatsScreen onSettings={openSettings} />}
           {tab === 'body' && <BodyScreen onSettings={openSettings} />}
           {tab === 'coach' && <CoachScreen onSettings={openSettings} />}
@@ -75,6 +101,9 @@ export default function App() {
         onScan={() => setScanOpen(true)}
         onAiPhoto={() => setAi({ open: true, mode: 'photo' })}
         onLabel={() => setLabel({ open: true })}
+        onOpenMeal={setMealSheet}
+        onNewMeal={() => setMealDraft({})}
+        onNewRecipe={() => setRecipeEditor({ open: true })}
       />
       <QuickAddSheet
         open={quickOpen}
@@ -85,14 +114,24 @@ export default function App() {
         onAdded={() => setTab('journal')} // on montre le résultat dans le journal
       />
 
-      <FoodSheet
-        target={food}
-        onClose={() => setFood(null)}
-        onSaved={() => {
-          // Après un ajout, on referme tout et on montre le journal.
-          setAddOpen(false)
-          setTab('journal')
-        }}
+      <FoodSheet target={food} onClose={() => setFood(null)} onSaved={showJournal} onEditRecipe={editRecipe} />
+
+      <MealSheet
+        meal={mealSheet}
+        date={date}
+        slot={meal}
+        onClose={() => setMealSheet(null)}
+        onAdded={showJournal}
+        onEdit={(m) => setMealDraft({ meal: m })}
+      />
+      <MealEditorSheet draft={mealDraft} onClose={() => setMealDraft(null)} />
+      <RecipeEditorSheet
+        open={recipeEditor.open}
+        recipe={recipeEditor.recipe}
+        onClose={() => setRecipeEditor((r) => ({ ...r, open: false }))}
+        // Recette enregistrée : on ouvre sa fiche pour l'ajouter tout de suite si on veut.
+        onSaved={(r) => setFood({ kind: 'add', draft: draftFromRecipe(r), date, meal })}
+        onSettings={openSettings}
       />
 
       <LabelSheet
@@ -109,10 +148,7 @@ export default function App() {
         meal={meal}
         onMealChange={setMeal}
         onClose={() => setAi((a) => ({ ...a, open: false }))}
-        onAdded={() => {
-          setAddOpen(false)
-          setTab('journal')
-        }}
+        onAdded={showJournal}
         onSettings={openSettings}
       />
 

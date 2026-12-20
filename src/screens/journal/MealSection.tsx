@@ -12,10 +12,13 @@ interface Props {
   onAdd: () => void
   onOpenEntry: (e: Entry) => void
   onDeleteEntries: (ids: number[]) => void
+  onCopyTo: () => void
+  onCopyFrom: () => void
+  onSaveAsMeal: () => void
 }
 
 /** Une section de repas : en-tête (total, +, …) puis la liste des aliments. */
-export function MealSection({ meal, entries, onAdd, onOpenEntry, onDeleteEntries }: Props) {
+export function MealSection({ meal, entries, onAdd, onOpenEntry, onDeleteEntries, onCopyTo, onCopyFrom, onSaveAsMeal }: Props) {
   const [menu, setMenu] = useState(false)
   const kcal = entries.reduce((s, e) => s + e.totals.kcal, 0)
 
@@ -27,11 +30,9 @@ export function MealSection({ meal, entries, onAdd, onOpenEntry, onDeleteEntries
         <button onClick={onAdd} aria-label={`Ajouter ${MEAL_LABELS[meal]}`} className="pressable grid size-11 place-items-center text-accent">
           <IconPlus width={24} height={24} strokeWidth={2.4} />
         </button>
-        {entries.length > 0 && (
-          <button onClick={() => setMenu(true)} aria-label="Options du repas" className="pressable -mr-2 grid size-11 place-items-center text-muted">
-            <IconMore width={22} height={22} />
-          </button>
-        )}
+        <button onClick={() => setMenu(true)} aria-label="Options du repas" className="pressable -mr-2 grid size-11 place-items-center text-muted">
+          <IconMore width={22} height={22} />
+        </button>
       </div>
 
       {entries.length > 0 ? (
@@ -49,14 +50,20 @@ export function MealSection({ meal, entries, onAdd, onOpenEntry, onDeleteEntries
         </button>
       )}
 
-      {/* « Copier vers / depuis » et « Enregistrer comme repas » arrivent à la phase 7. */}
       <ActionSheet
         open={menu}
         title={MEAL_LABELS[meal]}
         onClose={() => setMenu(false)}
-        actions={[
-          { label: 'Tout supprimer', destructive: true, onSelect: () => onDeleteEntries(entries.map((e) => e.id!)) },
-        ]}
+        actions={
+          entries.length
+            ? [
+                { label: 'Copier vers…', onSelect: onCopyTo },
+                { label: 'Copier depuis…', onSelect: onCopyFrom },
+                { label: 'Enregistrer comme repas', onSelect: onSaveAsMeal },
+                { label: 'Tout supprimer', destructive: true, onSelect: () => onDeleteEntries(entries.map((e) => e.id!)) },
+              ]
+            : [{ label: 'Copier depuis…', onSelect: onCopyFrom }]
+        }
       />
     </section>
   )

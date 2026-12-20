@@ -68,6 +68,17 @@ export async function copyDay(from: DayKey, to: DayKey): Promise<number> {
   return src.length
 }
 
+/**
+ * Copie les aliments d'un moment de repas vers une ou plusieurs dates (et éventuellement un autre moment).
+ * Renvoie les identifiants créés, pour pouvoir annuler.
+ */
+export async function copyMeal(from: DayKey, slot: MealSlot, to: DayKey[], toSlot: MealSlot = slot): Promise<number[]> {
+  const src = await db.entries.where('[date+meal]').equals([from, slot]).sortBy('createdAt')
+  const now = Date.now()
+  const rows = to.flatMap((date) => src.map(({ id: _id, ...e }, i) => ({ ...e, date, meal: toSlot, createdAt: now + i })))
+  return (await db.entries.bulkAdd(rows, { allKeys: true })) as number[]
+}
+
 export async function hasEntries(date: DayKey): Promise<boolean> {
   return (await db.entries.where('date').equals(date).count()) > 0
 }

@@ -1,5 +1,5 @@
 /** « Brouillon » d'aliment : ce qu'il faut savoir pour l'ajouter au journal, quelle que soit sa source. */
-import type { Entry, Food, FoodSource, Nutrients, Portion } from '../db/types'
+import type { Entry, Food, FoodSource, Nutrients, Portion, Recipe } from '../db/types'
 import type { CiqualFood } from './ciqual'
 
 export interface FoodDraft {
@@ -12,6 +12,7 @@ export interface FoodDraft {
   defaultGrams?: number
   foodId?: number
   ciqualCode?: string
+  recipeId?: number
   portionOnly?: boolean
   imageUrl?: string
 }
@@ -27,11 +28,21 @@ export const draftFromFood = (f: Food, grams?: number): FoodDraft => ({
 
 export const draftFromEntry = (e: Entry): FoodDraft => ({
   name: e.name, brand: e.brand, source: e.source, per100g: e.per100g, portions: [],
-  defaultGrams: e.grams, foodId: e.foodId, ciqualCode: e.ciqualCode, portionOnly: e.portionOnly,
+  defaultGrams: e.grams, foodId: e.foodId, ciqualCode: e.ciqualCode, recipeId: e.recipeId, portionOnly: e.portionOnly,
+})
+
+/**
+ * Une recette s'ajoute en portions : même convention que l'ajout rapide sans poids
+ * (1 portion = 100 g virtuels, et per100g = valeurs d'une portion).
+ */
+export const draftFromRecipe = (r: Recipe, grams?: number): FoodDraft => ({
+  name: r.name, source: 'recipe', per100g: r.perServing, portions: [], portionOnly: true,
+  recipeId: r.id, defaultGrams: grams ?? 100,
 })
 
 /** Identifiant stable d'un aliment, quelle que soit sa source. */
-export function foodKey(d: { foodId?: number; ciqualCode?: string; name: string; source: FoodSource }): string {
+export function foodKey(d: { foodId?: number; ciqualCode?: string; recipeId?: number; name: string; source: FoodSource }): string {
+  if (d.recipeId) return `r${d.recipeId}`
   if (d.foodId) return `f${d.foodId}`
   if (d.ciqualCode) return `c${d.ciqualCode}`
   return `n${d.source}:${d.name}`

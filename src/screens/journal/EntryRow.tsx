@@ -17,7 +17,7 @@ export function quantityLabel(e: Pick<Entry, 'grams' | 'portionOnly'>): string {
 
 export function MacroDots({ protein, carbs, fat }: { protein: number; carbs: number; fat: number }) {
   const dot = (v: number, color: string, l: string) => (
-    <span className="inline-flex items-center gap-1">
+    <span className="inline-flex items-center gap-1 whitespace-nowrap">
       <span className="size-1.5 rounded-full" style={{ background: color }} />
       <span className="tabular">{fmt(v)} g</span>
       <span className="sr-only">{l}</span>

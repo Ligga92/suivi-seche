@@ -3,11 +3,13 @@ import { useEffect, useMemo, useState } from 'react'
 import { BottomSheet } from '../../components/BottomSheet'
 import { Chips } from '../../components/Chips'
 import { IconChevronDown, IconMinus, IconPlus, IconStar } from '../../components/icons'
+import { DateChips } from '../../components/DateChips'
 import { SourceBadge } from '../../components/SourceBadge'
 import { addEntry, deleteEntries, restoreEntries, updateEntry, useDay } from '../../db/journal'
 import { useSettings } from '../../db/settings'
-import type { DayKey, Entry, MealSlot } from '../../db/types'
+import type { DayKey, Entry, MealSlot, Nutrients } from '../../db/types'
 import { deleteFood, findFood, toggleFavorite } from '../../db/foods'
+import { deleteRecipe } from '../../db/meals'
 import type { FoodDraft } from '../../lib/foodDraft'
 import { foodKey } from '../../lib/foodDraft'
 import { fmt, fmt1 } from '../../lib/format'
@@ -42,11 +44,13 @@ const show = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',')
  * Fiche aliment : choisir moment et quantité, voir l'apport et le % de l'objectif du jour.
  * Sert à ajouter un aliment (mode « add ») ou à modifier une entrée du journal (mode « edit »).
  */
-export function FoodSheet({ target, onClose, onSaved }: {
+export function FoodSheet({ target, onClose, onSaved, onEditRecipe }: {
   target: FoodTarget | null
   onClose: () => void
   /** Appelé après un ajout réussi (ex. fermer aussi le panneau « Ajouter »). */
   onSaved?: () => void
+  /** Ouvre l'éditeur de recette (fiche d'une recette). */
+  onEditRecipe?: (id: number) => void
 }) {
   // On garde le dernier contenu pendant l'animation de fermeture.
   const [last, setLast] = useState<FoodTarget | null>(target)
@@ -59,13 +63,19 @@ export function FoodSheet({ target, onClose, onSaved }: {
           target={last}
           onClose={onClose}
           onSaved={onSaved}
+          onEditRecipe={onEditRecipe}
         />
       )}
     </BottomSheet>
   )
 }
 
-function FoodSheetBody({ target, onClose, onSaved }: { target: FoodTarget; onClose: () => void; onSaved?: () => void }) {
+function FoodSheetBody({ target, onClose, onSaved, onEditRecipe }: {
+  target: FoodTarget
+  onClose: () => void
+  onSaved?: () => void
+  onEditRecipe?: (id: number) => void
+}) {
   const draft: FoodDraft = target.kind === 'add' ? target.draft : { ...target.entry, portions: [] }
   const date = target.kind === 'add' ? target.date : target.entry.date
   const units = useMemo(() => unitsFor(draft), [draft.portionOnly, draft.portions.length])
@@ -86,14 +96,13 @@ function FoodSheetBody({ target, onClose, onSaved }: { target: FoodTarget; onClo
   const [qtyText, setQtyText] = useState(show(initial.qty))
   const [meal, setMeal] = useState<MealSlot>(target.kind === 'add' ? target.meal : target.entry.meal)
   const [more, setMore] = useState(false)
+  // Ajout à plusieurs dates (meal prep) : la date du journal est cochée par défaut.
+  const [dates, setDates] = useState<DayKey[]>([date])
 
   const qty = parse(qtyText)
   const grams = Math.round(qty * unit.grams * 10) / 10
   const totals = scale(draft.per100g, grams)
 
-  const { goals } = useSettings()
-  const day = useDay(date)
-  const t = dayTargets(goals, day.training)
 
   // Aliment enregistré correspondant (favori, Mes aliments), s'il existe.
   const food = useLiveQuery(() => findFood(draft), [draft.foodId, draft.ciqualCode])
@@ -120,11 +129,13 @@ function FoodSheetBody({ target, onClose, onSaved }: { target: FoodTarget; onClo
     if (grams <= 0) return
     if (target.kind === 'add') {
       const d = target.draft
-      await addEntry({
-        date, meal, name: d.name, brand: d.brand, source: d.source, foodId: d.foodId,
-        ciqualCode: d.ciqualCode, grams, per100g: d.per100g, portionOnly: d.portionOnly,
-      })
-      showToast(`Ajouté ${MEAL_TO[meal]}`)
+      for (const day of dates) {
+        await addEntry({
+          date: day, meal, name: d.name, brand: d.brand, source: d.source, foodId: d.foodId,
+          ciqualCode: d.ciqualCode, recipeId: d.recipeId, grams, per100g: d.per100g, portionOnly: d.portionOnly,
+        })
+      }
+      showToast(dates.length > 1 ? `Ajouté ${MEAL_TO[meal]} de ${dates.length} jours` : `Ajouté ${MEAL_TO[meal]}`)
     } else {
       await updateEntry(target.entry.id!, { grams, meal })
     }
@@ -139,7 +150,13 @@ function FoodSheetBody({ target, onClose, onSaved }: { target: FoodTarget; onClo
     showToast('Aliment supprimé', { label: 'Annuler', run: () => restoreEntries(removed) })
   }
 
-  const pct = (v: number, goal: number) => (goal > 0 ? Math.round((v / goal) * 100) : 0)
+  const recipeId = target.kind === 'add' ? draft.recipeId : undefined
+  const removeRecipe = async () => {
+    if (!recipeId || !confirm(`Supprimer la recette « ${draft.name} » ? Ton journal n'est pas modifié.`)) return
+    await deleteRecipe(recipeId)
+    onClose()
+    showToast('Recette supprimée')
+  }
 
   return (
     <div className="pt-2">
@@ -199,14 +216,15 @@ function FoodSheetBody({ target, onClose, onSaved }: { target: FoodTarget; onClo
       </div>
       {unit.key !== 'g' && !draft.portionOnly && <p className="tabular mt-1.5 text-center text-[13px] text-muted">= {fmt(grams)} g</p>}
 
+      {target.kind === 'add' && (
+        <>
+          <Label>Ajouter à plusieurs dates</Label>
+          <DateChips base={date} value={dates} onChange={setDates} />
+        </>
+      )}
+
       {/* Récap : apport et % de l'objectif du jour */}
-      <div className="mt-5 grid grid-cols-4 gap-2">
-        <Tile label="Calories" value={fmt(totals.kcal)} unit="kcal" pct={pct(totals.kcal, t.kcal)} color="var(--color-kcal)" />
-        <Tile label="Protéines" value={fmt1(totals.protein)} unit="g" pct={pct(totals.protein, t.protein)} color="var(--color-protein)" />
-        <Tile label="Glucides" value={fmt1(totals.carbs)} unit="g" pct={pct(totals.carbs, t.carbs)} color="var(--color-carbs)" />
-        <Tile label="Lipides" value={fmt1(totals.fat)} unit="g" pct={pct(totals.fat, t.fat)} color="var(--color-fat)" />
-      </div>
-      <p className="mt-1.5 text-center text-[12px] text-muted">% de l'objectif du jour</p>
+      <NutrientTiles totals={totals} date={date} />
 
       <button onClick={() => setMore(!more)} className="pressable mx-auto mt-1 flex min-h-11 items-center gap-1 px-3 text-[15px] text-muted">
         Plus de nutriments
@@ -228,11 +246,21 @@ function FoodSheetBody({ target, onClose, onSaved }: { target: FoodTarget; onClo
           disabled={grams <= 0}
           className="pressable min-h-[52px] w-full rounded-2xl bg-accent text-[17px] font-semibold text-white disabled:opacity-40"
         >
-          {target.kind === 'add' ? 'Ajouter' : 'Enregistrer'}
+          {target.kind === 'edit' ? 'Enregistrer' : dates.length > 1 ? `Ajouter à ${dates.length} jours` : 'Ajouter'}
         </button>
         {target.kind === 'edit' && (
           <button onClick={remove} className="pressable mt-1 min-h-11 w-full text-[17px] text-fat">
             Supprimer du journal
+          </button>
+        )}
+        {recipeId && onEditRecipe && (
+          <button onClick={() => { onClose(); onEditRecipe(recipeId) }} className="pressable mt-1 min-h-11 w-full text-[15px] text-accent">
+            Modifier la recette
+          </button>
+        )}
+        {recipeId && (
+          <button onClick={removeRecipe} className="pressable min-h-11 w-full text-[15px] text-muted">
+            Supprimer la recette
           </button>
         )}
         {isMine && (
@@ -245,7 +273,26 @@ function FoodSheetBody({ target, onClose, onSaved }: { target: FoodTarget; onClo
   )
 }
 
-const Label = ({ children }: { children: string }) => (
+/** Récap kcal / macros avec le % de l'objectif du jour (fiche aliment, fiche repas). */
+export function NutrientTiles({ totals, date }: { totals: Nutrients; date: DayKey }) {
+  const { goals } = useSettings()
+  const day = useDay(date)
+  const t = dayTargets(goals, day.training)
+  const pct = (v: number, goal: number) => (goal > 0 ? Math.round((v / goal) * 100) : 0)
+  return (
+    <>
+      <div className="mt-5 grid grid-cols-4 gap-2">
+        <Tile label="Calories" value={fmt(totals.kcal)} unit="kcal" pct={pct(totals.kcal, t.kcal)} color="var(--color-kcal)" />
+        <Tile label="Protéines" value={fmt1(totals.protein)} unit="g" pct={pct(totals.protein, t.protein)} color="var(--color-protein)" />
+        <Tile label="Glucides" value={fmt1(totals.carbs)} unit="g" pct={pct(totals.carbs, t.carbs)} color="var(--color-carbs)" />
+        <Tile label="Lipides" value={fmt1(totals.fat)} unit="g" pct={pct(totals.fat, t.fat)} color="var(--color-fat)" />
+      </div>
+      <p className="mt-1.5 text-center text-[12px] text-muted">% de l'objectif du jour</p>
+    </>
+  )
+}
+
+export const Label = ({ children }: { children: string }) => (
   <p className="mt-5 mb-2 text-[13px] font-medium tracking-wide text-muted uppercase">{children}</p>
 )
 

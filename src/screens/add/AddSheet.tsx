@@ -1,15 +1,16 @@
 import { useMemo, useState, type ComponentType, type SVGProps } from 'react'
 import { BottomSheet } from '../../components/BottomSheet'
 import { Chips } from '../../components/Chips'
-import { IconBarcode, IconBolt, IconCamera, IconClose, IconLabel, IconSearch } from '../../components/icons'
-import { useFavorites, useMyFoods, useRecents } from '../../db/foods'
-import { addEntry } from '../../db/journal'
-import type { DayKey, MealSlot } from '../../db/types'
-import { useCiqual } from '../../lib/ciqual'
-import { draftFromCiqual, draftFromFood, foodKey, type FoodDraft } from '../../lib/foodDraft'
+import { IconBarcode, IconBolt, IconCamera, IconClose, IconLabel, IconPlus, IconSearch } from '../../components/icons'
+import { addEntry, deleteEntries } from '../../db/journal'
+import { addItemsToJournal, itemsTotals, useSavedMeals } from '../../db/meals'
+import type { DayKey, MealSlot, SavedMeal } from '../../db/types'
+import { draftFromFood, draftFromRecipe, foodKey, type FoodDraft } from '../../lib/foodDraft'
+import { fmt } from '../../lib/format'
 import { MEAL_ORDER, MEAL_SHORT, MEAL_TO } from '../../lib/meals'
 import { matchScore, queryTokens, tokenize } from '../../lib/search'
 import { showToast } from '../../lib/toast'
+import { useFoodSearch } from '../../lib/useFoodSearch'
 import { FoodList, FoodRow } from './FoodRow'
 
 type ListTab = 'recent' | 'favorites' | 'mine' | 'meals' | 'recipes'
@@ -20,12 +21,6 @@ const TABS: Array<{ value: ListTab; label: string }> = [
   { value: 'meals', label: 'Repas' },
   { value: 'recipes', label: 'Recettes' },
 ]
-
-/** Les aliments simples passent avant les plats préparés et les petits pots. */
-const GROUP_PENALTY: Record<string, number> = {
-  'entrées et plats composés': -8,
-  'aliments infantiles': -20,
-}
 
 interface Props {
   open: boolean
@@ -39,18 +34,23 @@ interface Props {
   onLabel: () => void
   /** Ouvre la fiche aliment pour choisir la quantité. */
   onOpenFood: (d: FoodDraft) => void
+  onOpenMeal: (m: SavedMeal) => void
+  onNewMeal: () => void
+  onNewRecipe: () => void
 }
 
 /** Panneau « Ajouter au … » ouvert par le bouton +. */
-export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, onScan, onAiPhoto, onLabel, onOpenFood }: Props) {
+export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, onScan, onAiPhoto, onLabel, onOpenFood, onOpenMeal, onNewMeal, onNewRecipe }: Props) {
   const [query, setQuery] = useState('')
   const [tab, setTab] = useState<ListTab>('recent')
-  const recents = useRecents()
-  const favorites = useFavorites()
-  const myFoods = useMyFoods()
-  const ciqual = useCiqual()
-
-  const habitual = (d: FoodDraft) => recents?.habitual.get(foodKey(d)) ?? d.defaultGrams ?? 100
+  // Recherche instantanée : Mes aliments + CIQUAL + recettes (et les repas enregistrés, à part).
+  const { results, habitual, recents, favorites, myFoods, recipes, ciqualReady } = useFoodSearch(query, { withRecipes: true })
+  const meals = useSavedMeals()
+  const mealResults = useMemo(() => {
+    const q = queryTokens(query)
+    if (!q.length) return []
+    return (meals ?? []).filter((m) => matchScore(q, tokenize(m.name)) !== null)
+  }, [query, meals])
 
   /** « + » : ajoute directement la portion habituelle, sans quitter le panneau. */
   const quickAdd = async (d: FoodDraft) => {
@@ -61,28 +61,17 @@ export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, 
     showToast(`${d.name.length > 28 ? d.name.slice(0, 26) + '…' : d.name} ajouté ${MEAL_TO[meal]}`)
   }
 
-  // Recherche instantanée dans Mes aliments + CIQUAL.
-  const results = useMemo(() => {
-    const q = queryTokens(query)
-    if (!q.length) return null
-    const used = recents?.habitual
-    const scored: Array<{ d: FoodDraft; s: number }> = []
-    const seenCiqual = new Set<string>()
-    for (const f of myFoods ?? []) {
-      const s = matchScore(q, tokenize(`${f.name} ${f.brand ?? ''}`))
-      if (s !== null) scored.push({ d: draftFromFood(f), s: s + 30 + Math.min(f.useCount, 20) })
-    }
-    for (const f of favorites ?? []) if (f.ciqualCode) seenCiqual.add(f.ciqualCode)
-    for (const c of ciqual ?? []) {
-      const s = matchScore(q, c.words)
-      if (s === null) continue
-      const d = draftFromCiqual(c)
-      // Bonus pour ce qu'on a déjà mangé ou mis en favori.
-      const bonus = (used?.has(foodKey(d)) ? 25 : 0) + (seenCiqual.has(c.code) ? 15 : 0) + (GROUP_PENALTY[c.group] ?? 0)
-      scored.push({ d, s: s + bonus })
-    }
-    return scored.sort((a, b) => b.s - a.s).slice(0, 60).map((x) => x.d)
-  }, [query, myFoods, favorites, ciqual, recents])
+  /** « + » d'un repas : ajoute tous ses aliments d'un coup. */
+  const quickAddMeal = async (m: SavedMeal) => {
+    const ids = await addItemsToJournal(m.items, [date], meal)
+    showToast(`${m.name} ajouté ${MEAL_TO[meal]}`, { label: 'Annuler', run: () => deleteEntries(ids).then(() => undefined) })
+  }
+
+  const mealRows = (list: SavedMeal[]) => (
+    <FoodList>
+      {list.map((m) => <MealRow key={m.id} meal={m} onOpen={() => onOpenMeal(m)} onQuickAdd={() => quickAddMeal(m)} />)}
+    </FoodList>
+  )
 
   const rows = (drafts: FoodDraft[]) => (
     <FoodList>
@@ -130,8 +119,9 @@ export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, 
 
         {results ? (
           <div className="pt-1">
-            {!ciqual && <p className="py-6 text-center text-[15px] text-muted">Chargement de la base CIQUAL…</p>}
-            {ciqual && results.length === 0 && (
+            {mealResults.length > 0 && <div className="mb-3">{mealRows(mealResults)}</div>}
+            {!ciqualReady && <p className="py-6 text-center text-[15px] text-muted">Chargement de la base CIQUAL…</p>}
+            {ciqualReady && results.length === 0 && !mealResults.length && (
               <div className="py-8 text-center">
                 <p className="text-[15px] text-muted">Aucun aliment trouvé pour « {query} ».</p>
                 <button onClick={onQuickAdd} className="pressable mt-3 min-h-11 rounded-full bg-white/8 px-5 text-[15px] font-semibold text-accent">
@@ -163,12 +153,52 @@ export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, 
             {tab === 'mine' && (myFoods?.length
               ? rows(myFoods.map((f) => draftFromFood(f)))
               : <Empty text="Tes aliments perso (ajout rapide enregistré, produits scannés) apparaîtront ici." />)}
-            {tab === 'meals' && <Empty text="Les repas enregistrés arrivent à la phase 7." />}
-            {tab === 'recipes' && <Empty text="Les recettes arrivent à la phase 7." />}
+            {tab === 'meals' && (
+              <>
+                <NewButton label="Nouveau repas" onClick={onNewMeal} />
+                {meals?.length
+                  ? mealRows(meals)
+                  : <Empty text="Enregistre un repas depuis le menu « … » d'une section du journal, ou crée-le ici." />}
+              </>
+            )}
+            {tab === 'recipes' && (
+              <>
+                <NewButton label="Nouvelle recette" onClick={onNewRecipe} />
+                {recipes?.length
+                  ? rows(recipes.map((r) => draftFromRecipe(r)))
+                  : <Empty text="Colle le texte d'une recette ou prends-la en photo : l'IA calcule les valeurs par portion." />}
+              </>
+            )}
           </>
         )}
       </div>
     </BottomSheet>
+  )
+}
+
+const NewButton = ({ label, onClick }: { label: string; onClick: () => void }) => (
+  <button onClick={onClick} className="pressable mb-3 flex min-h-12 w-full items-center justify-center gap-1.5 rounded-2xl bg-white/8 text-[16px] font-semibold text-accent">
+    <IconPlus width={18} height={18} strokeWidth={2.6} /> {label}
+  </button>
+)
+
+/** Ligne d'un repas enregistré : tap = fiche repas, « + » = tout ajouter. */
+function MealRow({ meal, onOpen, onQuickAdd }: { meal: SavedMeal; onOpen: () => void; onQuickAdd: () => void }) {
+  const n = meal.items.length
+  return (
+    <div className="flex min-h-[58px] items-center">
+      <button onClick={onOpen} className="row-press flex min-w-0 flex-1 flex-col items-start px-4 py-2 text-left">
+        <span className="w-full truncate text-[16px]">{meal.name}</span>
+        <span className="tabular mt-0.5 text-[13px] text-muted">
+          Repas · {n} aliment{n > 1 ? 's' : ''} · {fmt(itemsTotals(meal.items).kcal)} kcal
+        </span>
+      </button>
+      <button onClick={onQuickAdd} aria-label={`Ajouter ${meal.name}`} className="pressable mr-2 grid size-11 shrink-0 place-items-center">
+        <span className="grid size-8 place-items-center rounded-full bg-accent/15 text-accent">
+          <IconPlus width={18} height={18} strokeWidth={2.6} />
+        </span>
+      </button>
+    </div>
   )
 }
 

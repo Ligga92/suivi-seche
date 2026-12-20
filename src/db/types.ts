@@ -97,7 +97,10 @@ export interface SavedMealItem {
   source: FoodSource
   foodId?: number
   ciqualCode?: string
+  recipeId?: number
   grams: number
+  /** Même convention que dans Entry (1 portion = 100 g virtuels). */
+  portionOnly?: boolean
   per100g: Nutrients
 }
 
@@ -115,6 +118,7 @@ export interface Recipe {
   servings: number
   /** Valeurs pour une portion. */
   perServing: Nutrients
+  /** Poids d'une portion (somme des ingrédients ÷ portions). */
   servingGrams: number
   createdAt: number
 }

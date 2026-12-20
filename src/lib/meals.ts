@@ -35,3 +35,12 @@ export const MEAL_TO: Record<MealSlot, string> = {
   dinner: 'au Dîner',
   postWorkout: "à l'Après séance",
 }
+
+/** « le Déjeuner », « la Collation »… */
+export const MEAL_THE: Record<MealSlot, string> = {
+  breakfast: 'le Petit-déjeuner',
+  lunch: 'le Déjeuner',
+  snack: 'la Collation',
+  dinner: 'le Dîner',
+  postWorkout: "l'Après séance",
+}

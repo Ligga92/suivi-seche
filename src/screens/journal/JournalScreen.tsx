@@ -3,16 +3,17 @@ import { useState } from 'react'
 import { ActionSheet } from '../../components/ActionSheet'
 import { IconChevronLeft, IconChevronRight, IconMore } from '../../components/icons'
 import { db } from '../../db/db'
-import { copyDay, deleteEntries, restoreEntries, useDay, useEntries } from '../../db/journal'
+import { Chips } from '../../components/Chips'
+import { copyDay, copyMeal, deleteEntries, restoreEntries, useDay, useEntries } from '../../db/journal'
 import { useSettings } from '../../db/settings'
 import type { DayKey, Entry, MealSlot } from '../../db/types'
 import { addDays, fromKey, todayKey } from '../../lib/date'
 import { shortDate } from '../../lib/format'
-import { MEAL_ORDER } from '../../lib/meals'
+import { MEAL_ORDER, MEAL_SHORT, MEAL_THE, MEAL_TO } from '../../lib/meals'
 import { dayTargets, sumNutrients } from '../../lib/nutrition'
 import { showToast } from '../../lib/toast'
 import { FoodSheet, type FoodTarget } from '../add/FoodSheet'
-import { CalendarSheet } from './CalendarSheet'
+import { CalendarSheet, MultiDateSheet } from './CalendarSheet'
 import { DayInfoCard, WaterCard } from './DayCards'
 import { MealSection } from './MealSection'
 import { MoreNutrients } from './MoreNutrients'
@@ -23,16 +24,22 @@ interface Props {
   onDateChange: (d: DayKey) => void
   onAdd: (meal: MealSlot) => void
   onSettings: () => void
+  /** « Enregistrer comme repas » : ouvre l'éditeur de repas pré-rempli. */
+  onSaveAsMeal: (entries: Entry[]) => void
 }
 
 /** Écran principal : la journée en cours. */
-export function JournalScreen({ date, onDateChange, onAdd, onSettings }: Props) {
+export function JournalScreen({ date, onDateChange, onAdd, onSettings, onSaveAsMeal }: Props) {
   const { goals } = useSettings()
   const day = useDay(date)
   const entries = useEntries(date)
   const [calendar, setCalendar] = useState(false)
   const [menu, setMenu] = useState(false)
   const [food, setFood] = useState<FoodTarget | null>(null)
+  // Copier un moment de repas vers d'autres dates, ou depuis une autre date.
+  const [copyTo, setCopyTo] = useState<MealSlot | null>(null)
+  const [copyToSlot, setCopyToSlot] = useState<MealSlot>('breakfast')
+  const [copyFrom, setCopyFrom] = useState<MealSlot | null>(null)
 
   const targets = dayTargets(goals, day.training)
   const totals = sumNutrients((entries ?? []).map((e) => e.totals))
@@ -48,6 +55,18 @@ export function JournalScreen({ date, onDateChange, onAdd, onSettings }: Props) 
   }
 
   const byMeal = (m: MealSlot) => (entries ?? []).filter((e) => e.meal === m)
+
+  /** Copie avec possibilité d'annuler. */
+  const doCopy = async (from: DayKey, slot: MealSlot, to: DayKey[], toSlot: MealSlot) => {
+    const ids = await copyMeal(from, slot, to, toSlot)
+    if (!ids.length) return showToast('Rien à copier : ce repas est vide ce jour-là')
+    const n = ids.length / to.length
+    const what = `${n} aliment${n > 1 ? 's' : ''} copié${n > 1 ? 's' : ''}`
+    showToast(to.length > 1 ? `${what} sur ${to.length} jours` : from === date ? `${what} le ${shortDate(fromKey(to[0]))}` : `${what} ${MEAL_TO[toSlot]}`, {
+      label: 'Annuler',
+      run: () => deleteEntries(ids).then(() => undefined),
+    })
+  }
 
   return (
     <>
@@ -97,12 +116,34 @@ export function JournalScreen({ date, onDateChange, onAdd, onSettings }: Props) 
             onAdd={() => onAdd(m)}
             onOpenEntry={(entry: Entry) => setFood({ kind: 'edit', entry })}
             onDeleteEntries={remove}
+            onCopyTo={() => { setCopyToSlot(m); setCopyTo(m) }}
+            onCopyFrom={() => setCopyFrom(m)}
+            onSaveAsMeal={() => onSaveAsMeal(byMeal(m))}
           />
         ))}
       </div>
 
       <CalendarSheet open={calendar} value={date} onClose={() => setCalendar(false)} onPick={onDateChange} />
       <FoodSheet target={food} onClose={() => setFood(null)} />
+
+      <MultiDateSheet
+        open={!!copyTo}
+        title={copyTo ? `Copier ${MEAL_THE[copyTo]} vers…` : ''}
+        focus={date}
+        onClose={() => setCopyTo(null)}
+        onConfirm={(dates) => copyTo && doCopy(date, copyTo, dates, copyToSlot)}
+        confirmLabel={(n) => (n > 1 ? `Copier vers ${n} jours` : 'Copier')}
+      >
+        <p className="mb-2 text-[13px] font-medium tracking-wide text-muted uppercase">Dans le moment</p>
+        <Chips value={copyToSlot} onChange={setCopyToSlot} options={MEAL_ORDER.map((m) => ({ value: m, label: MEAL_SHORT[m] }))} />
+      </MultiDateSheet>
+      <CalendarSheet
+        open={!!copyFrom}
+        value={addDays(date, -1)}
+        title={copyFrom ? `Copier ${MEAL_THE[copyFrom]} depuis…` : undefined}
+        onClose={() => setCopyFrom(null)}
+        onPick={(from) => copyFrom && doCopy(from, copyFrom, [date], copyFrom)}
+      />
       <ActionSheet
         open={menu}
         onClose={() => setMenu(false)}
