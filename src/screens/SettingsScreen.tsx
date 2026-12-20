@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Group, NumberRow, Row, Segmented } from '../components/Group'
+import { BackupSettings } from './BackupSettings'
 import { GeminiSettings } from './GeminiSettings'
 import { IconChevronLeft } from '../components/icons'
 import { DEFAULT_GOALS, updateGoals, updateProfile, useSettings } from '../db/settings'
@@ -77,6 +78,8 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
           </Group>
 
           <GeminiSettings />
+
+          <BackupSettings />
 
           <Group>
             <button

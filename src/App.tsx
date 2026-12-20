@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { TabBar, type Tab } from './components/TabBar'
 import { Toast } from './components/Toast'
 import { db } from './db/db'
@@ -11,7 +11,9 @@ import { AddSheet } from './screens/add/AddSheet'
 import { FoodSheet, type FoodTarget } from './screens/add/FoodSheet'
 import { QuickAddSheet, type NewProduct } from './screens/add/QuickAddSheet'
 import { JournalScreen } from './screens/journal/JournalScreen'
-import { CoachScreen } from './screens/Placeholders'
+import { CoachScreen } from './screens/coach/CoachScreen'
+import { backupReminderDue } from './lib/backup'
+import { showToast } from './lib/toast'
 import { SettingsScreen } from './screens/SettingsScreen'
 import { AiMealSheet, type AiMode } from './screens/ai/AiMealSheet'
 import { LabelSheet } from './screens/ai/LabelSheet'
@@ -52,6 +54,20 @@ export default function App() {
   const [recipeEditor, setRecipeEditor] = useState<{ open: boolean; recipe?: Recipe }>({ open: false })
 
   const openSettings = () => setSettingsOpen(true)
+
+  // Rappel de sauvegarde au lancement si la dernière date de plus de 7 jours.
+  useEffect(() => {
+    const t = setTimeout(async () => {
+      const due = await backupReminderDue()
+      if (due === false) return
+      showToast(
+        due === 'never' ? 'Pense à sauvegarder tes données' : `Dernière sauvegarde il y a ${due} jours`,
+        { label: 'Sauvegarder', run: () => setSettingsOpen(true) },
+        8000,
+      )
+    }, 1500)
+    return () => clearTimeout(t)
+  }, [])
   /** Après un ajout au journal : on referme tout et on montre le journal. */
   const showJournal = () => {
     setAddOpen(false)

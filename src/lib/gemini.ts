@@ -48,6 +48,10 @@ export interface CallOptions {
   onStatus?: (status: string) => void
   /** Commencer directement par le modèle léger (bouton « Réessayer avec le modèle rapide »). */
   preferLite?: boolean
+  /** Échanges précédents d'une discussion (coach), du plus ancien au plus récent. */
+  history?: Array<{ role: 'user' | 'model'; text: string }>
+  /** Créativité de la réponse (0,2 par défaut : réponses précises). */
+  temperature?: number
 }
 
 export interface GeminiResult<T> {
@@ -79,7 +83,7 @@ export async function askGemini<T>(opts: CallOptions): Promise<T> {
 }
 
 /** Comme askGemini, mais indique aussi quel modèle a répondu. */
-export async function askGeminiFull<T>({ parts, schema, system, apiKey, onStatus, preferLite }: CallOptions): Promise<GeminiResult<T>> {
+export async function askGeminiFull<T>({ parts, schema, system, apiKey, onStatus, preferLite, history, temperature }: CallOptions): Promise<GeminiResult<T>> {
   const key = apiKey !== undefined ? cleanApiKey(apiKey) : await getApiKey()
   if (!key) throw new GeminiError('no-key', 'Ajoute ta clé API Gemini dans les Réglages pour utiliser l’IA.')
   if (!navigator.onLine) throw new GeminiError('offline', 'Pas de connexion internet : l’IA a besoin du réseau.')
@@ -94,7 +98,7 @@ export async function askGeminiFull<T>({ parts, schema, system, apiKey, onStatus
     for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
       let res: RawResponse
       try {
-        res = await send(model, key, buildBody(model, parts, schema, system))
+        res = await send(model, key, buildBody(model, parts, schema, system, history, temperature))
       } catch (e) {
         // Pas de réponse en 30 s : inutile d'insister sur ce modèle, on passe au plus léger.
         if (e instanceof GeminiError && e.kind === 'timeout') { lastError = e; break }
@@ -124,14 +128,14 @@ export async function askGeminiFull<T>({ parts, schema, system, apiKey, onStatus
   throw lastError ?? new GeminiError('other', 'Gemini n’a pas pu répondre. Réessaie.')
 }
 
-function buildBody(model: string, parts: Part[], schema: object, system?: string) {
+function buildBody(model: string, parts: Part[], schema: object, system?: string, history: CallOptions['history'] = [], temperature = 0.2) {
   return {
     ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
-    contents: [{ role: 'user', parts }],
+    contents: [...history.map((h) => ({ role: h.role, parts: [{ text: h.text }] })), { role: 'user', parts }],
     generationConfig: {
       responseMimeType: 'application/json',
       responseJsonSchema: schema,
-      temperature: 0.2,
+      temperature,
       // Réflexion courte pour répondre vite (les modèles Lite n'ont pas ce réglage).
       ...(model.includes('lite') ? {} : { thinkingConfig: { thinkingLevel: 'low' } }),
     },

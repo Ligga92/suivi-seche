@@ -4,7 +4,9 @@ import {
   Bar, BarChart, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
 import { CHART, ChartCard, Legend, longDate, niceTicks, TipBox, tickDate, tickStyle, type TipRow } from '../../components/charts'
+import { EmptyState } from '../../components/EmptyState'
 import { Segmented } from '../../components/Group'
+import { IconStats } from '../../components/icons'
 import { ScreenHeader } from '../../components/ScreenHeader'
 import { db } from '../../db/db'
 import { updateGoals, useSettings } from '../../db/settings'
@@ -81,7 +83,13 @@ export function StatsScreen({ onSettings }: { onSettings: () => void }) {
         <div className="flex justify-center">
           <Segmented value={period} options={PERIODS} onChange={setPeriod} />
         </div>
-        {computed && (
+        {computed && loggedDates?.length === 0 && data?.weights.length === 0 ? (
+          <EmptyState
+            icon={<IconStats width={30} height={30} />}
+            title="Pas encore de tendances"
+            text="Note tes repas dans le Journal et tes pesées dans Corps : tes graphiques apparaîtront ici dès le premier jour."
+          />
+        ) : computed && (
           <>
             <Averages avg={computed.avg} goals={goals} />
             <CaloriesWeight data={computed.chart} weekly={weekly} />
