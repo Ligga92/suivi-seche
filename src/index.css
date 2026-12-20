@@ -27,10 +27,6 @@
 }
 
 @layer base {
-  /* Hauteur visible réelle (window.innerHeight), recopiée par src/lib/viewport.ts.
-     html, body et #root prennent toute la hauteur, sans % ni overflow: hidden :
-     sur iPhone en app installée, un parent rogné à 100 % coupait 62 px en bas. */
-  :root { --app-h: 100dvh; }
   html, body, #root { height: 100dvh; min-height: 100dvh; margin: 0; padding: 0; }
   html {
     background: var(--color-bg);
@@ -57,9 +53,8 @@
   .row-press:active { background: rgba(255, 255, 255, 0.06); }
 }
 
-/* Cadre de l'app : de tout en haut à tout en bas de l'écran (hauteur = window.innerHeight).
-   Remplace « fixed inset-0 » / « fixed bottom-0 », qui s'arrêtent 62 px trop haut sur iPhone. */
-@utility app-frame { position: fixed; top: 0; left: 0; right: 0; height: var(--app-h, 100dvh); }
+/* Cadre plein écran de l'app et de ses panneaux. */
+@utility app-frame { position: fixed; top: 0; left: 0; right: 0; height: 100dvh; }
 
 @utility pt-safe { padding-top: env(safe-area-inset-top); }
 @utility pb-safe { padding-bottom: env(safe-area-inset-bottom); }

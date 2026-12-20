@@ -52,7 +52,7 @@ export function JournalScreen({ date, onDateChange, onAdd, onSettings }: Props) 
   return (
     <>
       {/* En-tête : ‹ date › et menu « … » */}
-      <header className="pt-safe sticky top-0 z-20 bg-bg/85 backdrop-blur-xl">
+      <header className="pt-safe sticky top-0 z-20 bg-bg">
         <div className="flex h-14 items-center px-1">
           <div className="w-11" />
           <div className="flex flex-1 items-center justify-center">

@@ -1,13 +1,6 @@
 /**
- * Hauteur de l'app.
- *
- * Dans une app installée sur l'écran d'accueil iOS avec la barre d'état « black-translucent »,
- * la page s'étend derrière la barre d'état, mais iOS calcule 100dvh (et `fixed; bottom: 0`)
- * en retirant la hauteur de cette barre : les 62 px du haut sont alors perdus en bas,
- * et la barre d'onglets s'arrête trop haut.
- *
- * window.innerHeight, lui, donne la vraie hauteur visible. On la recopie dans la variable
- * CSS --app-h, utilisée par le cadre de l'app (.app-frame), et on la tient à jour.
+ * Diagnostic d'affichage (ligne « Écran » des Réglages) : hauteurs réelles et marges d'écran.
+ * Ne modifie rien à la mise en page.
  */
 
 export interface ViewportInfo {
@@ -24,15 +17,24 @@ export interface ViewportInfo {
 }
 
 let probe: HTMLDivElement | null = null
-let standalone = false
 
-/** Mesure à l'instant T (appelée par l'écran Réglages pour le diagnostic). */
+/** Crée l'élément invisible qui sert à lire 100dvh et env(safe-area-inset-*). */
+export function installViewportProbe(): void {
+  probe = document.createElement('div')
+  probe.style.cssText =
+    'position:absolute;top:0;left:0;width:0;height:100dvh;visibility:hidden;pointer-events:none;' +
+    'padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);box-sizing:content-box'
+  document.body.appendChild(probe)
+}
+
+/** Mesure à l'instant T. */
 export function measureViewport(): ViewportInfo | null {
   if (!probe) return null
   const cs = getComputedStyle(probe)
   const h = (el: Element | null) => (el ? Math.round(el.getBoundingClientRect().height) : 0)
   return {
-    standalone,
+    standalone:
+      matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true,
     innerHeight: window.innerHeight,
     dvh: Math.round(parseFloat(cs.height)),
     insetTop: parseFloat(cs.paddingTop) || 0,
@@ -42,22 +44,4 @@ export function measureViewport(): ViewportInfo | null {
     root: h(document.getElementById('root')),
     frame: h(document.querySelector('[data-app-frame]')),
   }
-}
-
-export function installViewportHeight(): void {
-  standalone =
-    matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true
-
-  // Élément invisible qui sert au diagnostic (marges d'écran, valeur réelle de 100dvh).
-  probe = document.createElement('div')
-  probe.style.cssText =
-    'position:absolute;top:0;left:0;width:0;height:100dvh;visibility:hidden;pointer-events:none;' +
-    'padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);box-sizing:content-box'
-  document.body.appendChild(probe)
-
-  const update = () => document.documentElement.style.setProperty('--app-h', `${window.innerHeight}px`)
-
-  update()
-  window.addEventListener('resize', update)
-  window.addEventListener('orientationchange', () => setTimeout(update, 300))
 }

@@ -15,7 +15,7 @@ interface Props {
  * Panneau qui monte du bas de l'écran, façon iOS.
  * Se ferme en tapant le fond, en glissant la poignée vers le bas, ou avec Échap.
  */
-export function BottomSheet({ open, onClose, title, children, maxHeight = 'calc(var(--app-h) * 0.92)', height }: Props) {
+export function BottomSheet({ open, onClose, title, children, maxHeight = '92dvh', height }: Props) {
   const [mounted, setMounted] = useState(open)
   const [closing, setClosing] = useState(false)
   const [dragY, setDragY] = useState(0)

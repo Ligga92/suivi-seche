@@ -101,7 +101,7 @@ export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, 
   }
 
   return (
-    <BottomSheet open={open} onClose={close} title={`Ajouter ${MEAL_TO[meal]}`} height="calc(var(--app-h) * 0.92)">
+    <BottomSheet open={open} onClose={close} title={`Ajouter ${MEAL_TO[meal]}`} height="92dvh">
       <div className="pt-1">
         <Chips value={meal} onChange={onMealChange} options={MEAL_ORDER.map((m) => ({ value: m, label: MEAL_SHORT[m] }))} />
 

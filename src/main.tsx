@@ -4,7 +4,7 @@ import { registerSW } from 'virtual:pwa-register'
 import App from './App'
 import { requestPersistentStorage } from './db/db'
 import { ensureSettings } from './db/settings'
-import { installViewportHeight } from './lib/viewport'
+import { installViewportProbe } from './lib/viewport'
 import './index.css'
 
 // Service worker : met l'app en cache pour qu'elle marche hors connexion,
@@ -12,7 +12,7 @@ import './index.css'
 registerSW({ immediate: true })
 
 async function start() {
-  installViewportHeight()
+  installViewportProbe()
   await ensureSettings()
   void requestPersistentStorage()
 
