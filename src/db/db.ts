@@ -1,0 +1,44 @@
+import Dexie, { type EntityTable } from 'dexie'
+import type {
+  ChatMessage, Day, Entry, Food, Measurement, ProgressPhoto, Recipe, SavedMeal, Settings, Weight,
+} from './types'
+
+/**
+ * Base de données locale. Tout reste sur le téléphone.
+ * La chaîne de chaque table liste la clé primaire puis les champs indexés (recherche/tri).
+ */
+export const db = new Dexie('suivi-seche') as Dexie & {
+  settings: EntityTable<Settings, 'id'>
+  foods: EntityTable<Food, 'id'>
+  entries: EntityTable<Entry, 'id'>
+  meals: EntityTable<SavedMeal, 'id'>
+  recipes: EntityTable<Recipe, 'id'>
+  days: EntityTable<Day, 'date'>
+  weights: EntityTable<Weight, 'id'>
+  measurements: EntityTable<Measurement, 'id'>
+  photos: EntityTable<ProgressPhoto, 'id'>
+  chat: EntityTable<ChatMessage, 'id'>
+}
+
+db.version(1).stores({
+  settings: 'id',
+  foods: '++id, name, barcode, ciqualCode, source, favorite, useCount, lastUsedAt',
+  entries: '++id, date, [date+meal], foodId, createdAt',
+  meals: '++id, name',
+  recipes: '++id, name',
+  days: 'date',
+  weights: '++id, &date',
+  measurements: '++id, date',
+  photos: '++id, date, pose',
+  chat: '++id, createdAt',
+})
+
+/**
+ * Demande au navigateur de ne pas effacer nos données en cas de manque de place.
+ * Sur iPhone, c'est accordé aux apps installées sur l'écran d'accueil.
+ */
+export async function requestPersistentStorage(): Promise<boolean> {
+  if (!navigator.storage?.persist) return false
+  if (await navigator.storage.persisted()) return true
+  return navigator.storage.persist()
+}

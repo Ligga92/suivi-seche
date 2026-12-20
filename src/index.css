@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+/* Palette du cahier des charges : utilisable en classes Tailwind (bg-card, text-protein…) */
+@theme {
+  --color-bg: #0B0B0C;
+  --color-card: #161618;
+  --color-card2: #1C1C1E;
+  --color-sep: #2A2A2C;
+  --color-muted: #8E8E93;
+  --color-kcal: #34C759;
+  --color-protein: #0A84FF;
+  --color-carbs: #FF9F0A;
+  --color-fat: #FF453A;
+  --color-fiber: #BF5AF2;
+  --color-water: #64D2FF;
+  --color-accent: #FF5A36;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", system-ui, sans-serif;
+
+  --animate-sheet-in: sheet-in 0.32s cubic-bezier(0.32, 0.72, 0, 1);
+  --animate-fade-in: fade-in 0.2s ease-out;
+  --animate-push-in: push-in 0.32s cubic-bezier(0.32, 0.72, 0, 1);
+
+  @keyframes sheet-in { from { transform: translateY(100%); } to { transform: translateY(0); } }
+  @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes push-in { from { transform: translateX(100%); } to { transform: translateX(0); } }
+}
+
+@layer base {
+  html, body, #root { height: 100%; }
+  html {
+    background: var(--color-bg);
+    color: #fff;
+    color-scheme: dark;
+    /* Pas de rebond de toute la page ni de surlignage gris au tap */
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    -webkit-font-smoothing: antialiased;
+  }
+  body { font-family: var(--font-sans); overflow: hidden; }
+  /* Champs en 16 px minimum : Safari ne zoome pas au focus */
+  input, select, textarea { font-size: 16px; }
+  button { cursor: pointer; }
+  /* Chiffres alignés (tableaux, compteurs) */
+  .tabular { font-variant-numeric: tabular-nums; }
+}
+
+@layer components {
+  /* Retour visuel au tap, façon iOS */
+  .pressable { transition: transform 0.12s ease, opacity 0.12s ease; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+  .pressable:active { transform: scale(0.96); opacity: 0.7; }
+  .row-press:active { background: rgba(255, 255, 255, 0.06); }
+}
+
+@utility pt-safe { padding-top: env(safe-area-inset-top); }
+@utility pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+@utility no-scrollbar { scrollbar-width: none; &::-webkit-scrollbar { display: none; } }
