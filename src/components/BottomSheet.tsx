@@ -7,13 +7,15 @@ interface Props {
   children: ReactNode
   /** Hauteur max (par défaut 92 % de l'écran). */
   maxHeight?: string
+  /** Hauteur fixe (évite que le panneau change de taille pendant une recherche). */
+  height?: string
 }
 
 /**
  * Panneau qui monte du bas de l'écran, façon iOS.
  * Se ferme en tapant le fond, en glissant la poignée vers le bas, ou avec Échap.
  */
-export function BottomSheet({ open, onClose, title, children, maxHeight = '92dvh' }: Props) {
+export function BottomSheet({ open, onClose, title, children, maxHeight = '92dvh', height }: Props) {
   const [mounted, setMounted] = useState(open)
   const [closing, setClosing] = useState(false)
   const [dragY, setDragY] = useState(0)
@@ -65,6 +67,7 @@ export function BottomSheet({ open, onClose, title, children, maxHeight = '92dvh
         className={`pb-safe absolute inset-x-0 bottom-0 mx-auto flex max-w-lg flex-col rounded-t-[14px] bg-card2 shadow-2xl ${closing ? '' : 'animate-sheet-in'}`}
         style={{
           maxHeight,
+          height,
           transform: closing ? 'translateY(100%)' : `translateY(${dragY}px)`,
           transition: startY.current !== null ? 'none' : 'transform 0.25s cubic-bezier(0.32,0.72,0,1)',
         }}
@@ -80,7 +83,7 @@ export function BottomSheet({ open, onClose, title, children, maxHeight = '92dvh
           <div className="mx-auto mt-2 h-[5px] w-9 rounded-full bg-white/25" />
           {title && <div className="px-5 pt-3 pb-2 text-center text-[17px] font-semibold">{title}</div>}
         </div>
-        <div className="no-scrollbar overflow-y-auto overscroll-contain px-4 pb-4">{children}</div>
+        <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4">{children}</div>
       </div>
     </div>
   )

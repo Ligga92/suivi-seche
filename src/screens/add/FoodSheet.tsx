@@ -4,27 +4,18 @@ import { BottomSheet } from '../../components/BottomSheet'
 import { Chips } from '../../components/Chips'
 import { IconChevronDown, IconMinus, IconPlus, IconStar } from '../../components/icons'
 import { SourceBadge } from '../../components/SourceBadge'
-import { db } from '../../db/db'
 import { addEntry, deleteEntries, restoreEntries, updateEntry, useDay } from '../../db/journal'
 import { useSettings } from '../../db/settings'
-import type { DayKey, Entry, FoodSource, MealSlot, Nutrients, Portion } from '../../db/types'
+import type { DayKey, Entry, MealSlot } from '../../db/types'
+import { deleteFood, findFood, toggleFavorite } from '../../db/foods'
+import type { FoodDraft } from '../../lib/foodDraft'
+import { foodKey } from '../../lib/foodDraft'
 import { fmt, fmt1 } from '../../lib/format'
 import { MEAL_ORDER, MEAL_SHORT, MEAL_TO } from '../../lib/meals'
 import { dayTargets, scale } from '../../lib/nutrition'
 import { showToast } from '../../lib/toast'
 
-/** Ce qu'on sait d'un aliment avant de l'ajouter. */
-export interface FoodDraft {
-  name: string
-  brand?: string
-  source: FoodSource
-  per100g: Nutrients
-  portions: Portion[]
-  defaultGrams?: number
-  foodId?: number
-  ciqualCode?: string
-  portionOnly?: boolean
-}
+export type { FoodDraft }
 
 export type FoodTarget =
   | { kind: 'add'; draft: FoodDraft; date: DayKey; meal: MealSlot }
@@ -51,18 +42,30 @@ const show = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',')
  * Fiche aliment : choisir moment et quantité, voir l'apport et le % de l'objectif du jour.
  * Sert à ajouter un aliment (mode « add ») ou à modifier une entrée du journal (mode « edit »).
  */
-export function FoodSheet({ target, onClose }: { target: FoodTarget | null; onClose: () => void }) {
+export function FoodSheet({ target, onClose, onSaved }: {
+  target: FoodTarget | null
+  onClose: () => void
+  /** Appelé après un ajout réussi (ex. fermer aussi le panneau « Ajouter »). */
+  onSaved?: () => void
+}) {
   // On garde le dernier contenu pendant l'animation de fermeture.
   const [last, setLast] = useState<FoodTarget | null>(target)
   useEffect(() => { if (target) setLast(target) }, [target])
   return (
     <BottomSheet open={!!target} onClose={onClose}>
-      {last && <FoodSheetBody key={last.kind === 'edit' ? `e${last.entry.id}` : `a${last.draft.name}`} target={last} onClose={onClose} />}
+      {last && (
+        <FoodSheetBody
+          key={last.kind === 'edit' ? `e${last.entry.id}` : `a${foodKey(last.draft)}`}
+          target={last}
+          onClose={onClose}
+          onSaved={onSaved}
+        />
+      )}
     </BottomSheet>
   )
 }
 
-function FoodSheetBody({ target, onClose }: { target: FoodTarget; onClose: () => void }) {
+function FoodSheetBody({ target, onClose, onSaved }: { target: FoodTarget; onClose: () => void; onSaved?: () => void }) {
   const draft: FoodDraft = target.kind === 'add' ? target.draft : { ...target.entry, portions: [] }
   const date = target.kind === 'add' ? target.date : target.entry.date
   const units = useMemo(() => unitsFor(draft), [draft.portionOnly, draft.portions.length])
@@ -92,7 +95,17 @@ function FoodSheetBody({ target, onClose }: { target: FoodTarget; onClose: () =>
   const day = useDay(date)
   const t = dayTargets(goals, day.training)
 
-  const food = useLiveQuery(() => (draft.foodId ? db.foods.get(draft.foodId) : undefined), [draft.foodId])
+  // Aliment enregistré correspondant (favori, Mes aliments), s'il existe.
+  const food = useLiveQuery(() => findFood(draft), [draft.foodId, draft.ciqualCode])
+  const canStar = !!(draft.foodId || draft.ciqualCode)
+  const isMine = target.kind === 'add' && food && food.source !== 'ciqual'
+
+  const removeFood = async () => {
+    if (!food || !confirm(`Supprimer « ${food.name} » de Mes aliments ? Ton journal n'est pas modifié.`)) return
+    await deleteFood(food.id!)
+    onClose()
+    showToast('Supprimé de Mes aliments')
+  }
 
   // Changer d'unité garde le même poids (ex. 150 g → 1,5 × 100 g).
   const pickUnit = (key: string) => {
@@ -116,6 +129,7 @@ function FoodSheetBody({ target, onClose }: { target: FoodTarget; onClose: () =>
       await updateEntry(target.entry.id!, { grams, meal })
     }
     onClose()
+    onSaved?.()
   }
 
   const remove = async () => {
@@ -138,13 +152,13 @@ function FoodSheetBody({ target, onClose }: { target: FoodTarget; onClose: () =>
             <SourceBadge source={draft.source} />
           </div>
         </div>
-        {food && (
+        {canStar && (
           <button
-            onClick={() => db.foods.update(food.id!, { favorite: food.favorite ? 0 : 1 })}
-            aria-label={food.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}
-            className={`pressable -mt-1 -mr-2 grid size-11 place-items-center ${food.favorite ? 'text-carbs' : 'text-muted'}`}
+            onClick={() => toggleFavorite(draft)}
+            aria-label={food?.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}
+            className={`pressable -mt-1 -mr-2 grid size-11 place-items-center ${food?.favorite ? 'text-carbs' : 'text-muted'}`}
           >
-            <IconStar filled={!!food.favorite} width={26} height={26} />
+            <IconStar filled={!!food?.favorite} width={26} height={26} />
           </button>
         )}
       </div>
@@ -211,6 +225,11 @@ function FoodSheetBody({ target, onClose }: { target: FoodTarget; onClose: () =>
         {target.kind === 'edit' && (
           <button onClick={remove} className="pressable mt-1 min-h-11 w-full text-[17px] text-fat">
             Supprimer du journal
+          </button>
+        )}
+        {isMine && (
+          <button onClick={removeFood} className="pressable mt-1 min-h-11 w-full text-[15px] text-muted">
+            Supprimer de Mes aliments
           </button>
         )}
       </div>

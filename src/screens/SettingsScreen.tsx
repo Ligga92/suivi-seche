@@ -93,7 +93,11 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
             </Row>
           </Group>
 
-          <p className="text-center text-[13px] text-muted">Suivi Sèche · v{__APP_VERSION__}</p>
+          <p className="text-center text-[13px] leading-relaxed text-muted">
+            Suivi Sèche · v{__APP_VERSION__}
+            <br />
+            Valeurs nutritionnelles : table Ciqual 2025, Anses (Licence Ouverte).
+          </p>
         </div>
       </div>
     </div>

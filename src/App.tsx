@@ -5,6 +5,7 @@ import type { MealSlot } from './db/types'
 import { todayKey } from './lib/date'
 import { mealForHour } from './lib/meals'
 import { AddSheet } from './screens/add/AddSheet'
+import { FoodSheet, type FoodTarget } from './screens/add/FoodSheet'
 import { QuickAddSheet } from './screens/add/QuickAddSheet'
 import { JournalScreen } from './screens/journal/JournalScreen'
 import { BodyScreen, CoachScreen, StatsScreen } from './screens/Placeholders'
@@ -23,6 +24,7 @@ export default function App() {
   const [meal, setMeal] = useState<MealSlot>(autoMeal)
   const [addOpen, setAddOpen] = useState(false)
   const [quickOpen, setQuickOpen] = useState(false)
+  const [food, setFood] = useState<FoodTarget | null>(null)
 
   const openSettings = () => setSettingsOpen(true)
   const openAdd = (m: MealSlot) => {
@@ -49,7 +51,9 @@ export default function App() {
 
       <AddSheet
         open={addOpen}
+        date={date}
         meal={meal}
+        onOpenFood={(draft) => setFood({ kind: 'add', draft, date, meal })}
         onMealChange={setMeal}
         onClose={() => setAddOpen(false)}
         onQuickAdd={() => {
@@ -63,6 +67,16 @@ export default function App() {
         meal={meal}
         onClose={() => setQuickOpen(false)}
         onAdded={() => setTab('journal')} // on montre le résultat dans le journal
+      />
+
+      <FoodSheet
+        target={food}
+        onClose={() => setFood(null)}
+        onSaved={() => {
+          // Après un ajout, on referme tout et on montre le journal.
+          setAddOpen(false)
+          setTab('journal')
+        }}
       />
 
       {settingsOpen && <SettingsScreen onBack={() => setSettingsOpen(false)} />}

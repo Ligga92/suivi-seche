@@ -29,10 +29,12 @@ export async function addEntry(e: NewEntry): Promise<number> {
   return db.transaction('rw', db.entries, db.foods, async () => {
     const id = await db.entries.add({ ...e, totals: scale(e.per100g, e.grams), createdAt: Date.now() })
     // Statistiques d'usage de l'aliment (pour « Récents » et le tri).
-    if (e.foodId) {
-      const f = await db.foods.get(e.foodId)
-      if (f) await db.foods.update(e.foodId, { useCount: f.useCount + 1, lastUsedAt: Date.now() })
-    }
+    const f = e.foodId
+      ? await db.foods.get(e.foodId)
+      : e.ciqualCode
+        ? await db.foods.where('ciqualCode').equals(e.ciqualCode).first()
+        : undefined
+    if (f) await db.foods.update(f.id!, { useCount: f.useCount + 1, lastUsedAt: Date.now() })
     return id as number
   })
 }
