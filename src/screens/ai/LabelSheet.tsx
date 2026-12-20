@@ -8,7 +8,7 @@ import { readLabel, type LabelResult } from '../../lib/ai'
 import { draftFromFood, type FoodDraft } from '../../lib/foodDraft'
 import { fmt } from '../../lib/format'
 import { kcalFromMacros } from '../../lib/nutrition'
-import { AiBadge, AiErrorBox, Analyzing, PhotoButton } from './AiParts'
+import { AiBadge, AiErrorBox, Analyzing, FallbackNote, PhotoButton, useAiRun } from './AiParts'
 
 type Step = { s: 'photo' } | { s: 'reading' } | { s: 'error'; error: unknown } | { s: 'review'; label: LabelResult }
 
@@ -47,17 +47,21 @@ export function LabelSheet({ open, barcode, onClose, onSaved, onSettings }: Prop
   const [name, setName] = useState('')
   const [brand, setBrand] = useState('')
   const [portion, setPortion] = useState('')
+  const ai = useAiRun()
 
   useEffect(() => {
     if (open) { setStep({ s: 'photo' }); setPhoto(null) }
   }, [open])
 
-  const read = async (f: File) => {
+  const read = async (f: File, preferLite = false) => {
     setPhoto(f)
     setStep({ s: 'reading' })
+    const r = await ai.run((opts) => readLabel(f, opts), preferLite)
+    if (!r) return // annulé
     try {
-      const label = await readLabel(f)
-      if (!label.columns.length) throw new Error('vide')
+      if (!r.ok) throw r.error
+      const label = r.value
+      if (!label.columns.length) throw new Error('Aucune colonne de valeurs trouvée sur la photo')
       // Par défaut : la colonne « pour 100 g » si elle existe.
       const i = Math.max(0, label.columns.findIndex((c) => c.basisGrams === 100))
       setName(label.name ?? '')
@@ -66,7 +70,7 @@ export function LabelSheet({ open, barcode, onClose, onSaved, onSettings }: Prop
       pickColumn(label, i)
       setStep({ s: 'review', label })
     } catch (e) {
-      setStep({ s: 'error', error: e instanceof Error && e.message === 'vide' ? new Error() : e })
+      setStep({ s: 'error', error: e })
     }
   }
 
@@ -117,11 +121,17 @@ export function LabelSheet({ open, barcode, onClose, onSaved, onSettings }: Prop
           </div>
         )}
 
-        {step.s === 'reading' && <Analyzing text="Lecture de l'étiquette…" />}
+        {step.s === 'reading' && (
+          <Analyzing text="Lecture de l'étiquette…" status={ai.status} onCancel={() => { ai.cancel(); setStep({ s: 'photo' }) }} />
+        )}
 
         {step.s === 'error' && (
           <div className="py-4">
-            <AiErrorBox error={step.error} onRetry={() => (photo ? read(photo) : setStep({ s: 'photo' }))} onSettings={() => { onClose(); onSettings() }}>
+            <AiErrorBox
+              error={step.error}
+              onRetry={() => (photo ? read(photo) : setStep({ s: 'photo' }))}
+              onRetryLite={photo ? () => read(photo, true) : undefined}
+              onSettings={() => { onClose(); onSettings() }}>
               <button onClick={() => setStep({ s: 'photo' })} className="pressable mt-1 min-h-11 w-full text-[15px] text-accent">
                 Prendre une autre photo
               </button>
@@ -131,6 +141,7 @@ export function LabelSheet({ open, barcode, onClose, onSaved, onSettings }: Prop
 
         {step.s === 'review' && (
           <>
+            <FallbackNote model={ai.fallback} />
             <div className="overflow-hidden rounded-2xl bg-card">
               <FormField label="Nom" value={name} onChange={setName} placeholder="Requis" text />
               <FormField label="Marque" value={brand} onChange={setBrand} placeholder="Facultatif" text last />

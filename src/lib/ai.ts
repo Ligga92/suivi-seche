@@ -1,7 +1,18 @@
 /** Les tâches confiées à Gemini : étiquette, assiette en photo, repas décrit en texte. */
 import type { Nutrients } from '../db/types'
 import { blobToBase64, compressImage } from './image'
-import { askGemini, type Part } from './gemini'
+import { askGeminiFull, type CallOptions, type Part } from './gemini'
+
+/** Options communes : avancement affiché à l'écran, modèle léger d'emblée, modèle qui a répondu. */
+export interface AiOptions extends Pick<CallOptions, 'onStatus' | 'preferLite'> {
+  onModel?: (model: string, usedFallback: boolean) => void
+}
+
+async function ask<T>(call: Omit<CallOptions, 'onStatus' | 'preferLite'>, opts: AiOptions): Promise<T> {
+  const r = await askGeminiFull<T>({ ...call, onStatus: opts.onStatus, preferLite: opts.preferLite })
+  opts.onModel?.(r.model, r.usedFallback)
+  return r.data
+}
 
 /* ---------- Schémas JSON communs ---------- */
 
@@ -30,8 +41,8 @@ export function cleanNutrients(v: RawNutrients): Nutrients {
 }
 
 async function imagePart(photo: Blob): Promise<Part> {
-  // 1280 px suffisent pour lire une étiquette ou reconnaître un plat, et l'envoi reste léger.
-  const jpeg = await compressImage(photo, 1280, 0.8)
+  // 1024 px suffisent pour lire une étiquette ou reconnaître un plat : l'envoi reste léger et rapide.
+  const jpeg = await compressImage(photo, 1024, 0.8)
   return { inline_data: { mime_type: 'image/jpeg', data: await blobToBase64(jpeg) } }
 }
 
@@ -76,9 +87,9 @@ const LABEL_SCHEMA = {
   required: ['columns'],
 }
 
-export async function readLabel(photo: Blob): Promise<LabelResult> {
+export async function readLabel(photo: Blob, opts: AiOptions = {}): Promise<LabelResult> {
   type Raw = { name?: string | null; brand?: string | null; servingGrams?: number | null; columns: Array<RawNutrients & { label: string; basisGrams?: number | null }> }
-  const r = await askGemini<Raw>({
+  const r = await ask<Raw>({
     system:
       'Tu lis des tableaux de valeurs nutritionnelles sur des emballages alimentaires. ' +
       'Recopie exactement les chiffres imprimés, sans rien inventer. Renvoie chaque colonne séparément ' +
@@ -86,7 +97,7 @@ export async function readLabel(photo: Blob): Promise<LabelResult> {
       'Si le sodium est indiqué au lieu du sel, sel = sodium × 2,5. Omets une valeur absente.',
     parts: [await imagePart(photo), { text: 'Lis ce tableau nutritionnel.' }],
     schema: LABEL_SCHEMA,
-  })
+  }, opts)
   return {
     name: r.name?.trim() || undefined,
     brand: r.brand?.trim() || undefined,
@@ -146,19 +157,19 @@ const toItems = (r: RawMeal): MealItem[] =>
     .filter((i) => i.name?.trim())
     .map((i) => ({ name: i.name.trim(), grams: Math.max(1, Math.round(i.grams || 100)), per100g: cleanNutrients(i.per100g) }))
 
-export async function analyzePlate(photo: Blob, note: string): Promise<MealItem[]> {
+export async function analyzePlate(photo: Blob, note: string, opts: AiOptions = {}): Promise<MealItem[]> {
   const text = note.trim()
     ? `Estime le contenu de cette assiette. Précisions : ${note.trim()}`
     : 'Estime le contenu de cette assiette.'
-  return toItems(await askGemini<RawMeal>({ system: MEAL_SYSTEM, parts: [await imagePart(photo), { text }], schema: MEAL_SCHEMA }))
+  return toItems(await ask<RawMeal>({ system: MEAL_SYSTEM, parts: [await imagePart(photo), { text }], schema: MEAL_SCHEMA }, opts))
 }
 
-export async function analyzeDescription(description: string): Promise<MealItem[]> {
+export async function analyzeDescription(description: string, opts: AiOptions = {}): Promise<MealItem[]> {
   return toItems(
-    await askGemini<RawMeal>({
+    await ask<RawMeal>({
       system: MEAL_SYSTEM,
       parts: [{ text: `Voici ce que j’ai mangé : ${description.trim()}` }],
       schema: MEAL_SCHEMA,
-    }),
+    }, opts),
   )
 }

@@ -37,7 +37,7 @@ export function GeminiSettings() {
       await testApiKey(cleaned)
       setTest({ status: 'ok' })
     } catch (e) {
-      setTest({ status: 'error', message: e instanceof GeminiError ? e.message : 'Test impossible.' })
+      setTest({ status: 'error', message: e instanceof GeminiError ? e.message + (e.detail ? ` (Détail : ${e.detail})` : '') : 'Test impossible.' })
     }
   }
 

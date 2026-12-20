@@ -12,7 +12,7 @@ import { MEAL_ORDER, MEAL_SHORT, MEAL_TO } from '../../lib/meals'
 import { scale, sumNutrients } from '../../lib/nutrition'
 import { showToast } from '../../lib/toast'
 import { MacroDots } from '../journal/EntryRow'
-import { AiBadge, AiErrorBox, Analyzing, PhotoButton } from './AiParts'
+import { AiBadge, AiErrorBox, Analyzing, FallbackNote, PhotoButton, useAiRun } from './AiParts'
 
 export type AiMode = 'photo' | 'text'
 type Step = { s: 'input' } | { s: 'analyzing' } | { s: 'error'; error: unknown } | { s: 'review' }
@@ -46,6 +46,7 @@ export function AiMealSheet({ open, initialMode, date, meal, onMealChange, onClo
   const [text, setText] = useState('')
   const [rows, setRows] = useState<Row[]>([])
   const [editing, setEditing] = useState<number | null>(null)
+  const ai = useAiRun()
 
   // Remise à zéro à chaque ouverture.
   useEffect(() => {
@@ -61,11 +62,14 @@ export function AiMealSheet({ open, initialMode, date, meal, onMealChange, onClo
     return () => URL.revokeObjectURL(url)
   }, [photo])
 
-  const analyze = async () => {
+  const analyze = async (preferLite = false) => {
     setStep({ s: 'analyzing' })
+    const r = await ai.run((opts) => (mode === 'photo' ? analyzePlate(photo!, note, opts) : analyzeDescription(text, opts)), preferLite)
+    if (!r) return // annulé
     try {
-      const items = mode === 'photo' ? await analyzePlate(photo!, note) : await analyzeDescription(text)
-      if (!items.length) throw new Error('vide')
+      if (!r.ok) throw r.error
+      const items = r.value
+      if (!items.length) throw new Error('Aucun aliment reconnu')
       setRows(items.map((i) => ({ ...i, id: nextId++, gramsText: showNum(i.grams) })))
       setStep({ s: 'review' })
     } catch (e) {
@@ -141,7 +145,7 @@ export function AiMealSheet({ open, initialMode, date, meal, onMealChange, onClo
             )}
 
             <button
-              onClick={analyze}
+              onClick={() => analyze()}
               disabled={!canAnalyze}
               className="pressable mt-4 min-h-[52px] w-full rounded-2xl bg-fiber text-[17px] font-semibold text-white disabled:opacity-40"
             >
@@ -150,11 +154,17 @@ export function AiMealSheet({ open, initialMode, date, meal, onMealChange, onClo
           </>
         )}
 
-        {step.s === 'analyzing' && <Analyzing text={mode === 'photo' ? 'Analyse de ton assiette…' : 'Analyse de ton repas…'} />}
+        {step.s === 'analyzing' && (
+          <Analyzing
+            text={mode === 'photo' ? 'Analyse de ton assiette…' : 'Analyse de ton repas…'}
+            status={ai.status}
+            onCancel={() => { ai.cancel(); setStep({ s: 'input' }) }}
+          />
+        )}
 
         {step.s === 'error' && (
           <div className="py-4">
-            <AiErrorBox error={step.error} onRetry={analyze} onSettings={() => { onClose(); onSettings() }}>
+            <AiErrorBox error={step.error} onRetry={() => analyze()} onRetryLite={() => analyze(true)} onSettings={() => { onClose(); onSettings() }}>
               <button onClick={() => setStep({ s: 'input' })} className="pressable mt-1 min-h-11 w-full text-[15px] text-accent">
                 Modifier {mode === 'photo' ? 'la photo' : 'la description'}
               </button>
@@ -164,6 +174,7 @@ export function AiMealSheet({ open, initialMode, date, meal, onMealChange, onClo
 
         {step.s === 'review' && (
           <>
+            <FallbackNote model={ai.fallback} />
             <p className="mb-3 text-[14px] leading-snug text-muted">
               Estimation de l'IA : ajuste les quantités, supprime ou ajoute des lignes avant de valider.
             </p>

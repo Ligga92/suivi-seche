@@ -2,34 +2,60 @@
  * Appels à l'API Google Gemini (offre gratuite), directement depuis le navigateur
  * avec la clé de l'utilisateur, stockée uniquement sur son téléphone (IndexedDB).
  * Réponses en JSON structuré (responseMimeType + responseJsonSchema).
+ *
+ * Robustesse :
+ * - 30 s maximum par appel, puis un message clair (jamais de chargement infini) ;
+ * - sur 503 (surchargé) ou 429 (quota), 2 nouveaux essais avec une attente croissante ;
+ * - si le modèle reste indisponible, bascule sur un modèle Flash-Lite gratuit ;
+ * - chaque erreur garde son détail technique (affiché en petit pour le diagnostic).
  */
 import { db } from '../db/db'
 
 /** Modèle « Flash » stable le plus récent de l'offre gratuite (vérifié sur la doc en décembre 2026). */
 export const GEMINI_MODEL = 'gemini-3.8-flash'
-/** Alias maintenu par Google, utilisé si le modèle ci-dessus venait à être retiré. */
-const FALLBACK_MODEL = 'gemini-flash-latest'
+/** Modèle de secours plus léger et plus rapide, lui aussi gratuit (alias maintenu par Google). */
+export const LITE_MODEL = 'gemini-flash-lite-latest'
+const FALLBACK_MODELS = [LITE_MODEL]
 const API = 'https://generativelanguage.googleapis.com/v1beta/models'
 
-export type GeminiErrorKind = 'no-key' | 'offline' | 'bad-key' | 'quota' | 'busy' | 'blocked' | 'other'
+const CALL_TIMEOUT_MS = 30_000
+/** Attentes avant les nouveaux essais sur 503 / 429. */
+const RETRY_DELAYS_MS = [2_000, 5_000]
+
+export type GeminiErrorKind = 'no-key' | 'offline' | 'timeout' | 'bad-key' | 'quota' | 'busy' | 'blocked' | 'other'
 
 export class GeminiError extends Error {
   kind: GeminiErrorKind
-  constructor(kind: GeminiErrorKind, message: string) {
+  /** Détail technique brut (code HTTP, message du serveur ou du navigateur), pour le diagnostic. */
+  detail?: string
+  constructor(kind: GeminiErrorKind, message: string, detail?: string) {
     super(message)
     this.kind = kind
+    this.detail = detail
   }
 }
 
 export type Part = { text: string } | { inline_data: { mime_type: string; data: string } }
 
-interface CallOptions {
+export interface CallOptions {
   parts: Part[]
   /** Schéma JSON de la réponse attendue. */
   schema: object
   system?: string
   /** Clé à utiliser (sinon celle des Réglages). */
   apiKey?: string
+  /** Messages d'avancement (« Gemini est occupé, nouvel essai… »). */
+  onStatus?: (status: string) => void
+  /** Commencer directement par le modèle léger (bouton « Réessayer avec le modèle rapide »). */
+  preferLite?: boolean
+}
+
+export interface GeminiResult<T> {
+  data: T
+  /** Modèle qui a répondu. */
+  model: string
+  /** Vrai si on a dû basculer sur un modèle de secours. */
+  usedFallback: boolean
 }
 
 /**
@@ -45,102 +71,188 @@ export async function getApiKey(): Promise<string | undefined> {
   return cleanApiKey((await db.settings.get('app'))?.geminiApiKey ?? '') || undefined
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
 /** Appelle Gemini et renvoie la réponse JSON déjà analysée. */
-export async function askGemini<T>({ parts, schema, system, apiKey }: CallOptions): Promise<T> {
+export async function askGemini<T>(opts: CallOptions): Promise<T> {
+  return (await askGeminiFull<T>(opts)).data
+}
+
+/** Comme askGemini, mais indique aussi quel modèle a répondu. */
+export async function askGeminiFull<T>({ parts, schema, system, apiKey, onStatus, preferLite }: CallOptions): Promise<GeminiResult<T>> {
   const key = apiKey !== undefined ? cleanApiKey(apiKey) : await getApiKey()
   if (!key) throw new GeminiError('no-key', 'Ajoute ta clé API Gemini dans les Réglages pour utiliser l’IA.')
   if (!navigator.onLine) throw new GeminiError('offline', 'Pas de connexion internet : l’IA a besoin du réseau.')
 
-  const body = {
+  const models = preferLite ? FALLBACK_MODELS : [GEMINI_MODEL, ...FALLBACK_MODELS]
+  let lastError: GeminiError | null = null
+
+  for (let m = 0; m < models.length; m++) {
+    const model = models[m]
+    if (m > 0 && lastError) onStatus?.('Modèle principal indisponible, essai avec un modèle plus léger…')
+
+    for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
+      let res: RawResponse
+      try {
+        res = await send(model, key, buildBody(model, parts, schema, system))
+      } catch (e) {
+        // Pas de réponse en 30 s : inutile d'insister sur ce modèle, on passe au plus léger.
+        if (e instanceof GeminiError && e.kind === 'timeout') { lastError = e; break }
+        throw e
+      }
+
+      if (res.ok) {
+        return { data: parseAnswer<T>(res.body, model), model, usedFallback: model !== GEMINI_MODEL }
+      }
+
+      const err = toError(res.status, res.body, model)
+      lastError = err
+      // Modèle introuvable (retiré ou renommé) : on passe directement au suivant.
+      if (res.status === 404) break
+      // Surcharge ou quota : on attend un peu, puis on réessaie le même modèle.
+      if (err.kind === 'busy' || err.kind === 'quota') {
+        if (attempt < RETRY_DELAYS_MS.length) {
+          onStatus?.('Gemini est occupé, nouvel essai…')
+          await sleep(RETRY_DELAYS_MS[attempt])
+          continue
+        }
+        break // essais épuisés : modèle suivant
+      }
+      throw err // clé invalide, contenu refusé… : inutile d'insister
+    }
+  }
+  throw lastError ?? new GeminiError('other', 'Gemini n’a pas pu répondre. Réessaie.')
+}
+
+function buildBody(model: string, parts: Part[], schema: object, system?: string) {
+  return {
     ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
     contents: [{ role: 'user', parts }],
     generationConfig: {
       responseMimeType: 'application/json',
       responseJsonSchema: schema,
       temperature: 0.2,
-      thinkingConfig: { thinkingLevel: 'low' }, // réponses rapides
+      // Réflexion courte pour répondre vite (les modèles Lite n'ont pas ce réglage).
+      ...(model.includes('lite') ? {} : { thinkingConfig: { thinkingLevel: 'low' } }),
     },
   }
+}
 
-  let res = await post(GEMINI_MODEL, key, body)
-  if (res.status === 404) res = await post(FALLBACK_MODEL, key, body)
-  if (!res.ok) throw await toError(res)
-
-  const json = await res.json()
-  const cand = json.candidates?.[0]
-  const text: string | undefined = cand?.content?.parts?.map((p: { text?: string }) => p.text ?? '').join('')
+function parseAnswer<T>(json: unknown, model: string): T {
+  const j = json as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> }; finishReason?: string }>
+    promptFeedback?: { blockReason?: string }
+  }
+  const cand = j?.candidates?.[0]
+  const text = cand?.content?.parts?.map((p) => p.text ?? '').join('')
   if (!text) {
-    if (json.promptFeedback?.blockReason || cand?.finishReason === 'SAFETY')
-      throw new GeminiError('blocked', 'Gemini a refusé d’analyser ce contenu. Essaie une autre photo ou un autre texte.')
-    throw new GeminiError('other', 'Gemini n’a pas renvoyé de réponse. Réessaie.')
+    if (j?.promptFeedback?.blockReason || cand?.finishReason === 'SAFETY')
+      throw new GeminiError('blocked', 'Gemini a refusé d’analyser ce contenu. Essaie une autre photo ou un autre texte.',
+        `${model} · ${j?.promptFeedback?.blockReason ?? cand?.finishReason}`)
+    throw new GeminiError('other', 'Gemini n’a pas renvoyé de réponse. Réessaie.', `${model} · finishReason ${cand?.finishReason ?? '?'}`)
   }
   try {
     return JSON.parse(text) as T
   } catch {
-    throw new GeminiError('other', 'Réponse de Gemini illisible. Réessaie.')
+    throw new GeminiError('other', 'Réponse de Gemini illisible. Réessaie.', `${model} · ${text.slice(0, 120)}`)
   }
 }
 
-async function post(model: string, key: string, body: object): Promise<Response> {
+interface RawResponse {
+  ok: boolean
+  status: number
+  body: unknown
+}
+
+/**
+ * Envoie la requête avec un délai maximal de 30 s, réponse comprise.
+ * Le délai est géré ici (et non par AbortSignal.timeout) : Safari signale la coupure
+ * comme une « AbortError », qu'on doit reconnaître pour afficher le bon message.
+ */
+async function send(model: string, key: string, body: object): Promise<RawResponse> {
   const url = `${API}/${model}:generateContent`
   const json = JSON.stringify(body)
   try {
     // Envoi normal : clé dans l'en-tête (méthode recommandée par Google).
-    return await fetch(url, {
+    return await fetchWithTimeout(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
       body: json,
-      signal: timeout(60000),
     })
   } catch (first) {
-    if (isTimeout(first)) throw new GeminiError('offline', 'Gemini met trop de temps à répondre. Réessaie.')
+    if (first instanceof GeminiError) throw first // délai dépassé : pas de second essai
     try {
       // Secours : requête « simple » (clé dans l'adresse, corps en texte brut, que Gemini lit comme du JSON).
-      // Le navigateur l'envoie sans vérification préalable : contourne un blocage de l'en-tête ou du CORS.
-      return await fetch(`${url}?key=${encodeURIComponent(key)}`, {
+      // Le navigateur l'envoie sans vérification préalable : contourne un blocage de l'en-tête.
+      return await fetchWithTimeout(`${url}?key=${encodeURIComponent(key)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
         body: json,
-        signal: timeout(60000),
       })
     } catch (second) {
-      if (isTimeout(second)) throw new GeminiError('offline', 'Gemini met trop de temps à répondre. Réessaie.')
-      const detail = second instanceof Error ? `${second.name} : ${second.message}` : String(second)
-      throw new GeminiError('offline', `Impossible de joindre Gemini. Vérifie ta connexion. (Détail technique : ${detail})`)
+      if (second instanceof GeminiError) throw second
+      throw new GeminiError('offline', 'Impossible de joindre Gemini. Vérifie ta connexion.', `${model} · ${describe(second)}`)
     }
   }
 }
 
-/** Délai maximal d'un appel (avec repli si AbortSignal.timeout n'existe pas). */
-function timeout(ms: number): AbortSignal | undefined {
-  if (typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal) return AbortSignal.timeout(ms)
-  return undefined
+async function fetchWithTimeout(url: string, init: RequestInit): Promise<RawResponse> {
+  const controller = new AbortController()
+  let timedOut = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  // Double sécurité : on coupe la requête ET on n'attend plus la promesse au-delà du délai.
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      timedOut = true
+      controller.abort()
+      reject(timeoutError(url))
+    }, CALL_TIMEOUT_MS)
+  })
+  try {
+    const run = (async () => {
+      const res = await fetch(url, { ...init, signal: controller.signal })
+      let body: unknown = null
+      try { body = await res.json() } catch { /* corps vide ou non JSON */ }
+      return { ok: res.ok, status: res.status, body }
+    })()
+    return await Promise.race([run, deadline])
+  } catch (e) {
+    if (timedOut) throw timeoutError(url)
+    throw e
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
-const isTimeout = (e: unknown) => e instanceof DOMException && e.name === 'TimeoutError'
+function timeoutError(url: string): GeminiError {
+  const model = url.match(/models\/([^:]+)/)?.[1] ?? '?'
+  return new GeminiError(
+    'timeout',
+    'Gemini n’a pas répondu en 30 secondes. Il est sans doute surchargé : réessaie, ou essaie le modèle rapide.',
+    `${model} · délai de ${CALL_TIMEOUT_MS / 1000} s dépassé`,
+  )
+}
 
-/** Traduit une erreur HTTP de Gemini en message clair. */
-async function toError(res: Response): Promise<GeminiError> {
-  let reason = ''
-  let message = ''
-  try {
-    const j = await res.json()
-    message = j.error?.message ?? ''
-    reason = j.error?.details?.find((d: { reason?: string }) => d.reason)?.reason ?? j.error?.status ?? ''
-  } catch { /* corps vide */ }
+const describe = (e: unknown) => (e instanceof Error ? `${e.name} : ${e.message}` : String(e))
 
-  if (res.status === 429)
-    return new GeminiError(
-      'quota',
-      'Quota gratuit de Gemini atteint. Attends une minute et réessaie (ou demain si la limite du jour est atteinte).',
-    )
-  if (reason === 'API_KEY_INVALID' || res.status === 401 || (res.status === 400 && /api key/i.test(message)))
-    return new GeminiError('bad-key', 'Clé API Gemini invalide. Vérifie-la dans les Réglages.')
-  if (res.status === 403)
-    return new GeminiError('bad-key', 'Cette clé n’a pas accès à Gemini. Crée une nouvelle clé sur aistudio.google.com.')
-  if (res.status === 503 || res.status === 500)
-    return new GeminiError('busy', 'Gemini est surchargé pour le moment. Réessaie dans quelques instants.')
-  return new GeminiError('other', `Erreur Gemini (${res.status})${message ? ` : ${message}` : ''}`)
+/** Traduit une erreur HTTP de Gemini en message clair (le détail brut est conservé). */
+function toError(status: number, body: unknown, model: string): GeminiError {
+  const err = (body as { error?: { message?: string; status?: string; details?: Array<{ reason?: string }> } })?.error
+  const message = err?.message ?? ''
+  const reason = err?.details?.find((d) => d.reason)?.reason ?? err?.status ?? ''
+  const detail = `${model} · HTTP ${status}${reason ? ` · ${reason}` : ''}${message ? ` · ${message}` : ''}`
+
+  if (status === 429)
+    return new GeminiError('quota', 'Quota gratuit de Gemini atteint. Attends une minute et réessaie (ou demain si la limite du jour est atteinte).', detail)
+  if (reason === 'API_KEY_INVALID' || status === 401 || (status === 400 && /api key/i.test(message)))
+    return new GeminiError('bad-key', 'Clé API Gemini invalide. Vérifie-la dans les Réglages.', detail)
+  if (status === 403)
+    return new GeminiError('bad-key', 'Cette clé n’a pas accès à Gemini. Crée une nouvelle clé sur aistudio.google.com.', detail)
+  if (status === 503 || status === 500 || status === 502 || status === 504)
+    return new GeminiError('busy', 'Gemini est surchargé pour le moment. Réessaie dans quelques instants.', detail)
+  if (status === 404)
+    return new GeminiError('other', 'Modèle Gemini introuvable.', detail)
+  return new GeminiError('other', `Erreur Gemini (${status}).`, detail)
 }
 
 /** Vérifie qu'une clé fonctionne (bouton « Tester » des Réglages). */
