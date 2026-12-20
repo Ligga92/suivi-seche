@@ -34,12 +34,13 @@ interface Props {
   onMealChange: (m: MealSlot) => void
   onClose: () => void
   onQuickAdd: () => void
+  onScan: () => void
   /** Ouvre la fiche aliment pour choisir la quantité. */
   onOpenFood: (d: FoodDraft) => void
 }
 
 /** Panneau « Ajouter au … » ouvert par le bouton +. */
-export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, onOpenFood }: Props) {
+export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, onScan, onOpenFood }: Props) {
   const [query, setQuery] = useState('')
   const [tab, setTab] = useState<ListTab>('recent')
   const recents = useRecents()
@@ -141,7 +142,7 @@ export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, 
         ) : (
           <>
             <div className="mt-2 grid grid-cols-2 gap-2.5">
-              <Action Icon={IconBarcode} label="Scanner un code-barres" color="var(--color-carbs)" soon="Phase 5" />
+              <Action Icon={IconBarcode} label="Scanner un code-barres" color="var(--color-carbs)" onClick={onScan} />
               <Action Icon={IconCamera} label="Photo IA" color="var(--color-fiber)" soon="Phase 6" />
               <Action Icon={IconLabel} label="Scanner une étiquette" color="var(--color-protein)" soon="Phase 6" />
               <Action Icon={IconBolt} label="Ajout rapide" color="var(--color-kcal)" onClick={onQuickAdd} />

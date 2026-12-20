@@ -145,6 +145,14 @@ function FoodSheetBody({ target, onClose, onSaved }: { target: FoodTarget; onClo
     <div className="pt-2">
       {/* En-tête */}
       <div className="flex items-start gap-3">
+        {draft.imageUrl && (
+          <img
+            src={draft.imageUrl}
+            alt=""
+            className="size-14 shrink-0 rounded-xl bg-white object-contain"
+            onError={(e) => (e.currentTarget.style.display = 'none')} // hors connexion : on masque
+          />
+        )}
         <div className="min-w-0 flex-1">
           <h2 className="text-[22px] leading-tight font-bold">{draft.name}</h2>
           <div className="mt-1 flex items-center gap-2 text-[15px] text-muted">

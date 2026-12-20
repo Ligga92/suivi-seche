@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { TabBar, type Tab } from './components/TabBar'
 import { Toast } from './components/Toast'
 import type { MealSlot } from './db/types'
@@ -6,10 +6,13 @@ import { todayKey } from './lib/date'
 import { mealForHour } from './lib/meals'
 import { AddSheet } from './screens/add/AddSheet'
 import { FoodSheet, type FoodTarget } from './screens/add/FoodSheet'
-import { QuickAddSheet } from './screens/add/QuickAddSheet'
+import { QuickAddSheet, type NewProduct } from './screens/add/QuickAddSheet'
 import { JournalScreen } from './screens/journal/JournalScreen'
 import { BodyScreen, CoachScreen, StatsScreen } from './screens/Placeholders'
 import { SettingsScreen } from './screens/SettingsScreen'
+
+// Le scanner (et sa bibliothèque de lecture, ~500 Ko) n'est chargé qu'à la première ouverture.
+const ScannerScreen = lazy(() => import('./screens/scan/ScannerScreen').then((m) => ({ default: m.ScannerScreen })))
 
 const autoMeal = () => {
   const now = new Date()
@@ -25,6 +28,9 @@ export default function App() {
   const [addOpen, setAddOpen] = useState(false)
   const [quickOpen, setQuickOpen] = useState(false)
   const [food, setFood] = useState<FoodTarget | null>(null)
+  const [scanOpen, setScanOpen] = useState(false)
+  // Produit scanné inconnu, à créer via l'ajout rapide.
+  const [newProduct, setNewProduct] = useState<NewProduct | null>(null)
 
   const openSettings = () => setSettingsOpen(true)
   const openAdd = (m: MealSlot) => {
@@ -58,13 +64,16 @@ export default function App() {
         onClose={() => setAddOpen(false)}
         onQuickAdd={() => {
           setAddOpen(false)
+          setNewProduct(null)
           setQuickOpen(true)
         }}
+        onScan={() => setScanOpen(true)}
       />
       <QuickAddSheet
         open={quickOpen}
         date={date}
         meal={meal}
+        product={newProduct}
         onClose={() => setQuickOpen(false)}
         onAdded={() => setTab('journal')} // on montre le résultat dans le journal
       />
@@ -78,6 +87,24 @@ export default function App() {
           setTab('journal')
         }}
       />
+
+      {scanOpen && (
+        <Suspense fallback={<div className="app-frame z-[55] bg-black" />}>
+        <ScannerScreen
+          onClose={() => setScanOpen(false)}
+          onFound={(draft) => {
+            setScanOpen(false)
+            setFood({ kind: 'add', draft, date, meal })
+          }}
+          onCreate={(barcode, name, brand) => {
+            setScanOpen(false)
+            setAddOpen(false)
+            setNewProduct({ barcode, name, brand })
+            setQuickOpen(true)
+          }}
+        />
+        </Suspense>
+      )}
 
       {settingsOpen && <SettingsScreen onBack={() => setSettingsOpen(false)} />}
       <Toast />

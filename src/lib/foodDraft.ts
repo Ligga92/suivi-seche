@@ -13,6 +13,7 @@ export interface FoodDraft {
   foodId?: number
   ciqualCode?: string
   portionOnly?: boolean
+  imageUrl?: string
 }
 
 export const draftFromCiqual = (c: CiqualFood, grams?: number): FoodDraft => ({
@@ -21,7 +22,7 @@ export const draftFromCiqual = (c: CiqualFood, grams?: number): FoodDraft => ({
 
 export const draftFromFood = (f: Food, grams?: number): FoodDraft => ({
   name: f.name, brand: f.brand, source: f.source, per100g: f.per100g, portions: f.portions,
-  defaultGrams: grams ?? f.defaultGrams, foodId: f.id, ciqualCode: f.ciqualCode,
+  defaultGrams: grams ?? f.defaultGrams, foodId: f.id, ciqualCode: f.ciqualCode, imageUrl: f.imageUrl,
 })
 
 export const draftFromEntry = (e: Entry): FoodDraft => ({

@@ -2,6 +2,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './db'
 import type { Food } from './types'
+import { barcodeVariants } from '../lib/barcode'
 import { draftFromEntry, foodKey, type FoodDraft } from '../lib/foodDraft'
 
 export interface Recent {
@@ -59,6 +60,17 @@ export async function toggleFavorite(d: FoodDraft): Promise<void> {
       portions: d.portions, favorite: 1, useCount: 0,
     })
   }
+}
+
+/** Un produit déjà scanné ou créé avec ce code-barres ? */
+export async function findByBarcode(code: string): Promise<Food | undefined> {
+  return db.foods.where('barcode').anyOf(barcodeVariants(code)).first()
+}
+
+/** Enregistre un produit Open Food Facts dans Mes aliments (pour ne plus jamais le redemander). */
+export async function saveFood(food: Omit<Food, 'id'>): Promise<Food> {
+  const id = (await db.foods.add(food)) as number
+  return { ...food, id }
 }
 
 export async function deleteFood(id: number): Promise<void> {
