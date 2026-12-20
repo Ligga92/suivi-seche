@@ -58,7 +58,7 @@ export function BottomSheet({ open, onClose, title, children, maxHeight = '92dvh
   }
 
   return (
-    <div className="fixed inset-0 z-50" role="dialog" aria-modal="true">
+    <div className="app-frame z-50" role="dialog" aria-modal="true">
       <div
         onClick={onClose}
         className={`absolute inset-0 bg-black/60 transition-opacity duration-250 ${closing ? 'opacity-0' : 'animate-fade-in'}`}

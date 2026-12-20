@@ -34,7 +34,7 @@ export function TabBar({ active, onChange, onAdd }: Props) {
   }
 
   return (
-    <nav className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-sep/70 bg-card/85 backdrop-blur-xl">
+    <nav className="pb-safe absolute inset-x-0 bottom-0 z-30 border-t border-sep/70 bg-card/85 backdrop-blur-xl">
       <div className="mx-auto flex h-[54px] max-w-lg items-stretch">
         {TABS.slice(0, 2).map(item)}
         <div className="flex flex-1 items-start justify-center">

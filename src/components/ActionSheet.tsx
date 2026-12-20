@@ -25,7 +25,7 @@ export function ActionSheet({ open, title, actions, onClose }: {
   }
 
   return (
-    <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true">
+    <div className="app-frame z-[60]" role="dialog" aria-modal="true">
       <div onClick={() => close()} className={`absolute inset-0 bg-black/50 transition-opacity duration-200 ${closing ? 'opacity-0' : 'animate-fade-in'}`} />
       <div
         className={`absolute inset-x-0 bottom-0 mx-auto max-w-lg px-2 pb-[calc(env(safe-area-inset-bottom)+8px)] transition-transform duration-200 ${closing ? 'translate-y-full' : 'animate-sheet-in'}`}

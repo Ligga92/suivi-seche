@@ -4,6 +4,7 @@ import { IconChevronLeft } from '../components/icons'
 import { DEFAULT_GOALS, updateGoals, updateProfile, useSettings } from '../db/settings'
 import { carbsGoal } from '../lib/nutrition'
 import { fmt } from '../lib/format'
+import { viewportInfo } from '../lib/viewport'
 
 /** Réglages : objectifs nutritionnels et profil. Tout est enregistré automatiquement. */
 export function SettingsScreen({ onBack }: { onBack: () => void }) {
@@ -18,7 +19,7 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
   const carbsTraining = carbsGoal(goals.kcalTraining, goals.protein, goals.fat)
 
   return (
-    <div className="animate-push-in fixed inset-0 z-40 flex flex-col bg-bg">
+    <div className="animate-push-in app-frame z-40 flex flex-col bg-bg">
       {/* Barre de navigation */}
       <div className="pt-safe border-b border-sep/60 bg-bg/90 backdrop-blur-xl">
         <div className="relative flex h-11 items-center justify-center">
@@ -91,6 +92,15 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
                 {persisted === null ? '…' : persisted ? 'Activé' : 'Non accordé'}
               </span>
             </Row>
+            {viewportInfo && (
+              <Row label="Écran">
+                <span className="tabular text-right text-[13px] text-muted">
+                  {viewportInfo.innerHeight} / {viewportInfo.screenHeight} px · bords {viewportInfo.insetTop} / {viewportInfo.insetBottom}
+                  {viewportInfo.standalone ? ' · app' : ' · navigateur'}
+                  {viewportInfo.fixed ? ' · corrigé' : ''}
+                </span>
+              </Row>
+            )}
           </Group>
 
           <p className="text-center text-[13px] leading-relaxed text-muted">

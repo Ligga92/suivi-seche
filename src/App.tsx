@@ -33,7 +33,7 @@ export default function App() {
   }
 
   return (
-    <div className="h-full">
+    <div className="app-frame overflow-hidden bg-bg">
       {/* Contenu de l'onglet : seule cette zone défile. La marge du bas laisse la place à la barre d'onglets. */}
       <main
         key={tab}
@@ -46,6 +46,9 @@ export default function App() {
           {tab === 'coach' && <CoachScreen onSettings={openSettings} />}
         </div>
       </main>
+
+      {/* Fond flouté derrière la barre d'état (heure, batterie) */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-[35] h-[env(safe-area-inset-top)] bg-bg/80 backdrop-blur-xl" />
 
       <TabBar active={tab} onChange={setTab} onAdd={() => openAdd(autoMeal())} />
 
