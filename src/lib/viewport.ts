@@ -1,47 +1,47 @@
 /**
- * Contournement d'un bug d'iOS (WebKit 313800) : dans une app installée sur l'écran d'accueil
- * avec la barre d'état « black-translucent », iOS donne à la page une hauteur trop courte
- * exactement de la hauteur de la barre d'état. Tout ce qui est collé en bas (barre d'onglets,
- * panneaux) s'arrête alors trop haut et laisse une bande noire.
+ * Hauteur de l'app.
  *
- * On mesure l'écart et, seulement s'il correspond à ce bug, on fixe la hauteur de l'app
- * à la vraie hauteur de l'écran via la variable CSS --app-h (sinon --app-h = 100dvh).
+ * Dans une app installée sur l'écran d'accueil iOS avec la barre d'état « black-translucent »,
+ * la page s'étend derrière la barre d'état, mais iOS calcule 100dvh (et `fixed; bottom: 0`)
+ * en retirant la hauteur de cette barre : les 62 px du haut sont alors perdus en bas,
+ * et la barre d'onglets s'arrête trop haut.
+ *
+ * window.innerHeight, lui, donne la vraie hauteur visible. On la recopie dans la variable
+ * CSS --app-h, utilisée par le cadre de l'app (.app-frame), et on la tient à jour.
  */
 
 export interface ViewportInfo {
   standalone: boolean
   innerHeight: number
-  screenHeight: number
+  dvh: number
   insetTop: number
   insetBottom: number
-  fixed: boolean
 }
 
 export let viewportInfo: ViewportInfo | null = null
 
-export function installViewportFix(): void {
+export function installViewportHeight(): void {
   const standalone =
     matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true
 
-  // Élément invisible qui sert à lire les valeurs env(safe-area-inset-*).
+  // Élément invisible qui sert au diagnostic (marges d'écran, valeur réelle de 100dvh).
   const probe = document.createElement('div')
   probe.style.cssText =
-    'position:fixed;top:0;left:0;visibility:hidden;pointer-events:none;' +
-    'padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)'
+    'position:absolute;top:0;left:0;width:0;height:100dvh;visibility:hidden;pointer-events:none;' +
+    'padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);box-sizing:content-box'
   document.body.appendChild(probe)
 
   const update = () => {
-    const cs = getComputedStyle(probe)
-    const insetTop = parseFloat(cs.paddingTop) || 0
-    const insetBottom = parseFloat(cs.paddingBottom) || 0
     const h = window.innerHeight
-    const portrait = h >= window.innerWidth
-    // Sur iPhone, screen.width/height ne tournent pas avec l'appareil : on prend le bon côté.
-    const full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height)
-    const missing = full - h
-    const fixed = standalone && insetTop > 0 && missing > 0 && Math.abs(missing - insetTop) <= 2
-    document.documentElement.style.setProperty('--app-h', fixed ? `${full}px` : '100dvh')
-    viewportInfo = { standalone, innerHeight: h, screenHeight: full, insetTop, insetBottom, fixed }
+    document.documentElement.style.setProperty('--app-h', `${h}px`)
+    const cs = getComputedStyle(probe)
+    viewportInfo = {
+      standalone,
+      innerHeight: h,
+      dvh: Math.round(parseFloat(cs.height)),
+      insetTop: parseFloat(cs.paddingTop) || 0,
+      insetBottom: parseFloat(cs.paddingBottom) || 0,
+    }
   }
 
   update()

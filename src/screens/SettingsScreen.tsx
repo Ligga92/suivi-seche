@@ -21,7 +21,7 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
   return (
     <div className="animate-push-in app-frame z-40 flex flex-col bg-bg">
       {/* Barre de navigation */}
-      <div className="pt-safe border-b border-sep/60 bg-bg/90 backdrop-blur-xl">
+      <div className="pt-safe border-b border-sep/60 bg-bg">
         <div className="relative flex h-11 items-center justify-center">
           <button onClick={onBack} className="pressable absolute left-1 flex h-11 items-center pr-3 text-[17px] text-accent">
             <IconChevronLeft width={26} height={26} strokeWidth={2.4} />
@@ -95,9 +95,8 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
             {viewportInfo && (
               <Row label="Écran">
                 <span className="tabular text-right text-[13px] text-muted">
-                  {viewportInfo.innerHeight} / {viewportInfo.screenHeight} px · bords {viewportInfo.insetTop} / {viewportInfo.insetBottom}
+                  hauteur {viewportInfo.innerHeight} px · 100dvh {viewportInfo.dvh} px · bords {viewportInfo.insetTop} / {viewportInfo.insetBottom}
                   {viewportInfo.standalone ? ' · app' : ' · navigateur'}
-                  {viewportInfo.fixed ? ' · corrigé' : ''}
                 </span>
               </Row>
             )}

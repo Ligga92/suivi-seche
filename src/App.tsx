@@ -47,8 +47,8 @@ export default function App() {
         </div>
       </main>
 
-      {/* Fond flouté derrière la barre d'état (heure, batterie) */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-[35] h-[env(safe-area-inset-top)] bg-bg/80 backdrop-blur-xl" />
+      {/* Fond noir uni derrière la barre d'état (heure, batterie) */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-[35] h-[env(safe-area-inset-top)] bg-bg" />
 
       <TabBar active={tab} onChange={setTab} onAdd={() => openAdd(autoMeal())} />
 

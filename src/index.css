@@ -27,8 +27,9 @@
 }
 
 @layer base {
-  /* Hauteur réelle de l'écran : 100dvh, ou la valeur corrigée par src/lib/viewport.ts */
-  :root { --app-h: 100dvh; }
+  /* Hauteur visible réelle, recopiée depuis window.innerHeight par src/lib/viewport.ts.
+     (Pas de 100dvh : en app installée, iOS y retire la barre d'état.) */
+  :root { --app-h: 100%; }
   html, body { height: 100%; margin: 0; padding: 0; }
   #root { height: 100%; }
   html {
@@ -56,9 +57,9 @@
   .row-press:active { background: rgba(255, 255, 255, 0.06); }
 }
 
-/* Cadre de l'app : toute la hauteur réelle de l'écran. Remplace « fixed inset-0 »,
-   qui suit la hauteur erronée d'iOS dans les apps installées. */
-@utility app-frame { position: fixed; top: 0; left: 0; right: 0; height: var(--app-h, 100dvh); }
+/* Cadre de l'app : de tout en haut à tout en bas de l'écran (hauteur = window.innerHeight).
+   Remplace « fixed inset-0 » / « fixed bottom-0 », qui s'arrêtent 62 px trop haut sur iPhone. */
+@utility app-frame { position: fixed; top: 0; left: 0; right: 0; height: var(--app-h, 100%); }
 
 @utility pt-safe { padding-top: env(safe-area-inset-top); }
 @utility pb-safe { padding-bottom: env(safe-area-inset-bottom); }
