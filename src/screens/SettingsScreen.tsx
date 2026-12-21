@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Group, NumberRow, Row, Segmented } from '../components/Group'
 import { BackupSettings } from './BackupSettings'
-import { GeminiSettings } from './GeminiSettings'
+import { AiSettings } from './AiSettings'
 import { IconChevronLeft } from '../components/icons'
 import { DEFAULT_GOALS, updateGoals, updateProfile, useSettings } from '../db/settings'
 import { carbsGoal } from '../lib/nutrition'
@@ -77,7 +77,7 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
             </Row>
           </Group>
 
-          <GeminiSettings />
+          <AiSettings />
 
           <BackupSettings />
 

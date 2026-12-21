@@ -58,7 +58,7 @@ export function BackupSettings() {
     <>
       <Group
         title="Sauvegarde"
-        footer="Le fichier contient tout ton suivi (sauf ta clé Gemini). Sur iPhone, choisis « Enregistrer dans Fichiers » (iCloud Drive) pour le garder en sécurité, et refais-le chaque semaine."
+        footer="Le fichier contient tout ton suivi (sauf tes clés API). Sur iPhone, choisis « Enregistrer dans Fichiers » (iCloud Drive) pour le garder en sécurité, et refais-le chaque semaine."
       >
         <Row label="Dernière sauvegarde">
           <span className={`text-[15px] ${late ? 'text-carbs' : 'text-muted'}`}>{lastText}</span>

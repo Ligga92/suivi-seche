@@ -1,6 +1,6 @@
 /**
  * Sauvegarde complète des données dans un fichier JSON, et restauration.
- * La clé API Gemini n'est jamais incluse (c'est un secret) : elle reste sur le téléphone.
+ * Les clés API (Claude, Gemini) ne sont jamais incluses (c'est un secret) : elle reste sur le téléphone.
  */
 import { db } from '../db/db'
 import type { ProgressPhoto, Settings } from '../db/types'
@@ -28,7 +28,7 @@ export async function buildBackup(includePhotos: boolean): Promise<Blob> {
   const tables: BackupFile['tables'] = {}
   for (const name of TABLES) tables[name] = await db.table(name).toArray()
   // Le secret ne part jamais dans le fichier.
-  tables.settings = (tables.settings as Settings[]).map(({ geminiApiKey: _key, ...s }) => s)
+  tables.settings = (tables.settings as Settings[]).map(({ geminiApiKey: _g, claudeApiKey: _c, ...s }) => s)
   if (includePhotos) {
     const photos = await db.photos.toArray()
     const out: StoredPhoto[] = []
@@ -106,7 +106,7 @@ function base64ToBlob(data: string, type: string): Blob {
 
 /**
  * Remplace toutes les données par celles de la sauvegarde.
- * La clé Gemini actuelle est conservée. Si la sauvegarde n'a pas de photos, celles du téléphone sont gardées.
+ * Les clés API actuelles sont conservées. Si la sauvegarde n'a pas de photos, celles du téléphone sont gardées.
  */
 export async function restoreBackup({ file }: BackupSummary): Promise<void> {
   const current = await db.settings.get('app')
@@ -120,7 +120,7 @@ export async function restoreBackup({ file }: BackupSummary): Promise<void> {
       if (Array.isArray(rows) && rows.length) await db.table(name).bulkAdd(rows)
     }
     const s = await db.settings.get('app')
-    if (s) await db.settings.put({ ...s, geminiApiKey: current?.geminiApiKey })
+    if (s) await db.settings.put({ ...s, geminiApiKey: current?.geminiApiKey, claudeApiKey: current?.claudeApiKey })
     else if (current) await db.settings.put(current)
     if (photos) {
       await db.photos.clear()

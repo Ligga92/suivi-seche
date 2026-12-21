@@ -16,7 +16,7 @@ const SUGGESTIONS = [
   'Idées de collations protéinées',
 ]
 
-/** Coach IA : discussion avec Gemini, qui reçoit à chaque question un résumé à jour des données. */
+/** Coach IA : discussion avec l'IA (Claude ou Gemini), qui reçoit à chaque question un résumé à jour des données. */
 export function CoachScreen({ onSettings }: { onSettings: () => void }) {
   const messages = useLiveQuery(() => db.chat.orderBy('createdAt').toArray(), [])
   const [text, setText] = useState('')

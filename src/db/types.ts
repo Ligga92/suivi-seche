@@ -36,12 +36,17 @@ export interface Profile {
   sex: 'homme' | 'femme'
 }
 
+export type AiProvider = 'claude' | 'gemini'
+
 /** Ligne unique (id « app ») contenant tous les réglages. */
 export interface Settings {
   id: 'app'
   goals: Goals
   profile: Profile
   geminiApiKey?: string
+  claudeApiKey?: string
+  /** IA utilisée en premier (l'autre sert de secours). Claude par défaut. */
+  aiPrimary?: AiProvider
   lastBackupAt?: number
 }
 

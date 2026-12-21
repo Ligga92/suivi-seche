@@ -28,7 +28,7 @@ interface Props {
   onSettings: () => void
 }
 
-/** Photo IA (assiette) et « Décrire mon repas » : estimation par Gemini, puis ajustement ligne par ligne. */
+/** Photo IA (assiette) et « Décrire mon repas » : estimation par l'IA, puis ajustement ligne par ligne. */
 export function AiMealSheet({ open, initialMode, date, meal, onMealChange, onClose, onAdded, onSettings }: Props) {
   const [mode, setMode] = useState<AiMode>(initialMode)
   const [step, setStep] = useState<Step>({ s: 'input' })

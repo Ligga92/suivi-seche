@@ -1,7 +1,8 @@
-/** Les tâches confiées à Gemini : étiquette, assiette en photo, repas décrit en texte. */
+/** Les tâches confiées à l'IA (Claude ou Gemini) : étiquette, assiette en photo, repas décrit en texte, recette. */
 import type { Nutrients } from '../db/types'
 import { blobToBase64, compressImage } from './image'
-import { askGeminiFull, type CallOptions, type Part } from './gemini'
+import type { CallOptions, Part } from './gemini'
+import { askAi } from './llm'
 
 /** Options communes : avancement affiché à l'écran, modèle léger d'emblée, modèle qui a répondu. */
 export interface AiOptions extends Pick<CallOptions, 'onStatus' | 'preferLite'> {
@@ -9,7 +10,7 @@ export interface AiOptions extends Pick<CallOptions, 'onStatus' | 'preferLite'> 
 }
 
 async function ask<T>(call: Omit<CallOptions, 'onStatus' | 'preferLite'>, opts: AiOptions): Promise<T> {
-  const r = await askGeminiFull<T>({ ...call, onStatus: opts.onStatus, preferLite: opts.preferLite })
+  const r = await askAi<T>({ ...call, onStatus: opts.onStatus, preferLite: opts.preferLite })
   opts.onModel?.(r.model, r.usedFallback)
   return r.data
 }

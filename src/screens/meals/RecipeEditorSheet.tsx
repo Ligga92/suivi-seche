@@ -16,7 +16,7 @@ type Step = { s: 'source' } | { s: 'analyzing' } | { s: 'error'; error: unknown 
 type Source = 'text' | 'photo'
 
 /**
- * Créer ou modifier une recette. Création : texte collé ou photo → Gemini extrait les ingrédients,
+ * Créer ou modifier une recette. Création : texte collé ou photo → l'IA extrait les ingrédients,
  * ou saisie à la main. Puis liste modifiable (chaque ingrédient peut venir de CIQUAL / Mes aliments)
  * et nombre de portions. Valeurs enregistrées par portion.
  */

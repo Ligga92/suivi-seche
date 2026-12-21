@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { IconCamera } from '../../components/icons'
-import { GeminiError } from '../../lib/gemini'
+import { AiError } from '../../lib/aiError'
 import type { AiOptions } from '../../lib/ai'
 
 /**
@@ -82,18 +82,18 @@ export function Analyzing({ text, status, onCancel }: { text: string; status?: s
 
 /** Mention discrète quand la réponse vient du modèle de secours. */
 export const FallbackNote = ({ model }: { model: string | null }) =>
-  model ? <p className="mb-3 text-[12px] text-muted">Analysé avec le modèle léger ({model}), Gemini principal étant surchargé.</p> : null
+  model ? <p className="mb-3 text-[12px] text-muted">Réponse de secours ({model}), l’IA principale étant indisponible.</p> : null
 
 /** Message d'erreur IA, avec accès aux Réglages si la clé manque ou est invalide. */
 export function AiErrorBox({ error, onRetry, onRetryLite, onSettings, children }: {
   error: unknown
   onRetry: () => void
-  /** Nouvel essai directement avec le modèle léger (si Gemini est surchargé ou trop lent). */
+  /** Nouvel essai directement avec le modèle léger (si l'IA est surchargée ou trop lente). */
   onRetryLite?: () => void
   onSettings: () => void
   children?: ReactNode
 }) {
-  const e = error instanceof GeminiError ? error : null
+  const e = error instanceof AiError ? error : null
   const needsKey = e?.kind === 'no-key' || e?.kind === 'bad-key'
   const overloaded = e?.kind === 'busy' || e?.kind === 'timeout' || e?.kind === 'quota' || e?.kind === 'other'
   // Détail brut à recopier pour le diagnostic (code HTTP, message du serveur ou du navigateur).

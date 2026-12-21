@@ -1,5 +1,5 @@
 /**
- * Coach IA : contexte compact envoyé à Gemini à chaque question (et copié pour Claude),
+ * Coach IA : contexte compact envoyé à l'IA (Claude ou Gemini) à chaque question (et copié pour Claude),
  * consignes du coach et appel.
  */
 import { db } from '../db/db'
@@ -7,7 +7,7 @@ import { DEFAULT_GOALS, DEFAULT_PROFILE } from '../db/settings'
 import type { ChatMessage, Measurement } from '../db/types'
 import { addDays, fromKey, todayKey } from './date'
 import { fmt, fmt1 } from './format'
-import { askGeminiFull } from './gemini'
+import { askAi } from './llm'
 import type { AiOptions } from './ai'
 import { MEAL_LABELS, MEAL_ORDER } from './meals'
 import { carbsGoal } from './nutrition'
@@ -133,7 +133,7 @@ const HISTORY = 12
 /** Pose une question au coach : contexte frais + historique récent + question. */
 export async function askCoach(question: string, history: ChatMessage[], opts: AiOptions): Promise<string> {
   const context = await buildCoachContext()
-  const r = await askGeminiFull<{ reply: string }>({
+  const r = await askAi<{ reply: string }>({
     system: COACH_SYSTEM,
     history: history.slice(-HISTORY).map((m) => ({ role: m.role, text: m.text })),
     parts: [{ text: `Données de l'app (à jour) :\n${context}\n\nMa question : ${question}` }],

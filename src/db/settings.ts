@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './db'
-import type { Goals, Profile, Settings } from './types'
+import type { AiProvider, Goals, Profile, Settings } from './types'
 
 export const DEFAULT_GOALS: Goals = {
   kcalRest: 2100,
@@ -49,12 +49,20 @@ export async function updateProfile(patch: Partial<Profile>): Promise<void> {
   })
 }
 
-/** Enregistre (ou efface, avec une chaîne vide) la clé API Gemini. Elle ne quitte jamais le téléphone. */
-export async function setGeminiApiKey(key: string): Promise<void> {
+/** Enregistre (ou efface, avec une chaîne vide) une clé API. Elle ne quitte jamais le téléphone. */
+export async function setApiKey(provider: AiProvider, key: string): Promise<void> {
   await db.transaction('rw', db.settings, async () => {
     const s = (await db.settings.get('app')) ?? DEFAULT_SETTINGS
-    // Espaces et caractères invisibles retirés (même règle que cleanApiKey dans lib/gemini.ts).
-    const clean = key.replace(/[^\x21-\x7E]/g, '')
-    await db.settings.put({ ...s, geminiApiKey: clean || undefined })
+    // Espaces et caractères invisibles retirés (même règle que cleanApiKey dans lib/aiError.ts).
+    const clean = key.replace(/[^\x21-\x7E]/g, '') || undefined
+    await db.settings.put({ ...s, ...(provider === 'claude' ? { claudeApiKey: clean } : { geminiApiKey: clean }) })
+  })
+}
+
+/** Choisit l'IA principale (l'autre sert de secours). */
+export async function setAiPrimary(aiPrimary: AiProvider): Promise<void> {
+  await db.transaction('rw', db.settings, async () => {
+    const s = (await db.settings.get('app')) ?? DEFAULT_SETTINGS
+    await db.settings.put({ ...s, aiPrimary })
   })
 }

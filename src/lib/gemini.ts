@@ -10,6 +10,9 @@
  * - chaque erreur garde son détail technique (affiché en petit pour le diagnostic).
  */
 import { db } from '../db/db'
+import { AiError, cleanApiKey } from './aiError'
+
+export { cleanApiKey }
 
 /** Modèle « Flash » stable le plus récent de l'offre gratuite (vérifié sur la doc en décembre 2026). */
 export const GEMINI_MODEL = 'gemini-3.8-flash'
@@ -21,19 +24,6 @@ const API = 'https://generativelanguage.googleapis.com/v1beta/models'
 const CALL_TIMEOUT_MS = 30_000
 /** Attentes avant les nouveaux essais sur 503 / 429. */
 const RETRY_DELAYS_MS = [2_000, 5_000]
-
-export type GeminiErrorKind = 'no-key' | 'offline' | 'timeout' | 'bad-key' | 'quota' | 'busy' | 'blocked' | 'other'
-
-export class GeminiError extends Error {
-  kind: GeminiErrorKind
-  /** Détail technique brut (code HTTP, message du serveur ou du navigateur), pour le diagnostic. */
-  detail?: string
-  constructor(kind: GeminiErrorKind, message: string, detail?: string) {
-    super(message)
-    this.kind = kind
-    this.detail = detail
-  }
-}
 
 export type Part = { text: string } | { inline_data: { mime_type: string; data: string } }
 
@@ -62,15 +52,6 @@ export interface GeminiResult<T> {
   usedFallback: boolean
 }
 
-/**
- * Retire de la clé ce qui ne peut jamais en faire partie : espaces, retours à la ligne,
- * caractères invisibles (espace insécable, largeur nulle…) et caractères non ASCII.
- * Un copier-coller sur iPhone en ajoute parfois, et le navigateur refuse alors d'envoyer
- * l'en-tête contenant la clé. Tous les caractères ASCII visibles sont gardés : les clés
- * Google peuvent contenir des points ou d'autres symboles (ex. « AQ.Ab8… »).
- */
-export const cleanApiKey = (key: string) => key.replace(/[^\x21-\x7E]/g, '')
-
 export async function getApiKey(): Promise<string | undefined> {
   return cleanApiKey((await db.settings.get('app'))?.geminiApiKey ?? '') || undefined
 }
@@ -85,11 +66,11 @@ export async function askGemini<T>(opts: CallOptions): Promise<T> {
 /** Comme askGemini, mais indique aussi quel modèle a répondu. */
 export async function askGeminiFull<T>({ parts, schema, system, apiKey, onStatus, preferLite, history, temperature }: CallOptions): Promise<GeminiResult<T>> {
   const key = apiKey !== undefined ? cleanApiKey(apiKey) : await getApiKey()
-  if (!key) throw new GeminiError('no-key', 'Ajoute ta clé API Gemini dans les Réglages pour utiliser l’IA.')
-  if (!navigator.onLine) throw new GeminiError('offline', 'Pas de connexion internet : l’IA a besoin du réseau.')
+  if (!key) throw new AiError('no-key', 'Ajoute ta clé API Gemini dans les Réglages pour utiliser l’IA.')
+  if (!navigator.onLine) throw new AiError('offline', 'Pas de connexion internet : l’IA a besoin du réseau.')
 
   const models = preferLite ? FALLBACK_MODELS : [GEMINI_MODEL, ...FALLBACK_MODELS]
-  let lastError: GeminiError | null = null
+  let lastError: AiError | null = null
 
   for (let m = 0; m < models.length; m++) {
     const model = models[m]
@@ -101,7 +82,7 @@ export async function askGeminiFull<T>({ parts, schema, system, apiKey, onStatus
         res = await send(model, key, buildBody(model, parts, schema, system, history, temperature))
       } catch (e) {
         // Pas de réponse en 30 s : inutile d'insister sur ce modèle, on passe au plus léger.
-        if (e instanceof GeminiError && e.kind === 'timeout') { lastError = e; break }
+        if (e instanceof AiError && e.kind === 'timeout') { lastError = e; break }
         throw e
       }
 
@@ -125,7 +106,7 @@ export async function askGeminiFull<T>({ parts, schema, system, apiKey, onStatus
       throw err // clé invalide, contenu refusé… : inutile d'insister
     }
   }
-  throw lastError ?? new GeminiError('other', 'Gemini n’a pas pu répondre. Réessaie.')
+  throw lastError ?? new AiError('other', 'Gemini n’a pas pu répondre. Réessaie.')
 }
 
 function buildBody(model: string, parts: Part[], schema: object, system?: string, history: CallOptions['history'] = [], temperature = 0.2) {
@@ -151,14 +132,14 @@ function parseAnswer<T>(json: unknown, model: string): T {
   const text = cand?.content?.parts?.map((p) => p.text ?? '').join('')
   if (!text) {
     if (j?.promptFeedback?.blockReason || cand?.finishReason === 'SAFETY')
-      throw new GeminiError('blocked', 'Gemini a refusé d’analyser ce contenu. Essaie une autre photo ou un autre texte.',
+      throw new AiError('blocked', 'Gemini a refusé d’analyser ce contenu. Essaie une autre photo ou un autre texte.',
         `${model} · ${j?.promptFeedback?.blockReason ?? cand?.finishReason}`)
-    throw new GeminiError('other', 'Gemini n’a pas renvoyé de réponse. Réessaie.', `${model} · finishReason ${cand?.finishReason ?? '?'}`)
+    throw new AiError('other', 'Gemini n’a pas renvoyé de réponse. Réessaie.', `${model} · finishReason ${cand?.finishReason ?? '?'}`)
   }
   try {
     return JSON.parse(text) as T
   } catch {
-    throw new GeminiError('other', 'Réponse de Gemini illisible. Réessaie.', `${model} · ${text.slice(0, 120)}`)
+    throw new AiError('other', 'Réponse de Gemini illisible. Réessaie.', `${model} · ${text.slice(0, 120)}`)
   }
 }
 
@@ -184,7 +165,7 @@ async function send(model: string, key: string, body: object): Promise<RawRespon
       body: json,
     })
   } catch (first) {
-    if (first instanceof GeminiError) throw first // délai dépassé : pas de second essai
+    if (first instanceof AiError) throw first // délai dépassé : pas de second essai
     try {
       // Secours : requête « simple » (clé dans l'adresse, corps en texte brut, que Gemini lit comme du JSON).
       // Le navigateur l'envoie sans vérification préalable : contourne un blocage de l'en-tête.
@@ -194,8 +175,8 @@ async function send(model: string, key: string, body: object): Promise<RawRespon
         body: json,
       })
     } catch (second) {
-      if (second instanceof GeminiError) throw second
-      throw new GeminiError('offline', 'Impossible de joindre Gemini. Vérifie ta connexion.', `${model} · ${describe(second)}`)
+      if (second instanceof AiError) throw second
+      throw new AiError('offline', 'Impossible de joindre Gemini. Vérifie ta connexion.', `${model} · ${describe(second)}`)
     }
   }
 }
@@ -228,9 +209,9 @@ async function fetchWithTimeout(url: string, init: RequestInit): Promise<RawResp
   }
 }
 
-function timeoutError(url: string): GeminiError {
+function timeoutError(url: string): AiError {
   const model = url.match(/models\/([^:]+)/)?.[1] ?? '?'
-  return new GeminiError(
+  return new AiError(
     'timeout',
     'Gemini n’a pas répondu en 30 secondes. Il est sans doute surchargé : réessaie, ou essaie le modèle rapide.',
     `${model} · délai de ${CALL_TIMEOUT_MS / 1000} s dépassé`,
@@ -240,23 +221,23 @@ function timeoutError(url: string): GeminiError {
 const describe = (e: unknown) => (e instanceof Error ? `${e.name} : ${e.message}` : String(e))
 
 /** Traduit une erreur HTTP de Gemini en message clair (le détail brut est conservé). */
-function toError(status: number, body: unknown, model: string): GeminiError {
+function toError(status: number, body: unknown, model: string): AiError {
   const err = (body as { error?: { message?: string; status?: string; details?: Array<{ reason?: string }> } })?.error
   const message = err?.message ?? ''
   const reason = err?.details?.find((d) => d.reason)?.reason ?? err?.status ?? ''
   const detail = `${model} · HTTP ${status}${reason ? ` · ${reason}` : ''}${message ? ` · ${message}` : ''}`
 
   if (status === 429)
-    return new GeminiError('quota', 'Quota gratuit de Gemini atteint. Attends une minute et réessaie (ou demain si la limite du jour est atteinte).', detail)
+    return new AiError('quota', 'Quota gratuit de Gemini atteint. Attends une minute et réessaie (ou demain si la limite du jour est atteinte).', detail)
   if (reason === 'API_KEY_INVALID' || status === 401 || (status === 400 && /api key/i.test(message)))
-    return new GeminiError('bad-key', 'Clé API Gemini invalide. Vérifie-la dans les Réglages.', detail)
+    return new AiError('bad-key', 'Clé API Gemini invalide. Vérifie-la dans les Réglages.', detail)
   if (status === 403)
-    return new GeminiError('bad-key', 'Cette clé n’a pas accès à Gemini. Crée une nouvelle clé sur aistudio.google.com.', detail)
+    return new AiError('bad-key', 'Cette clé n’a pas accès à Gemini. Crée une nouvelle clé sur aistudio.google.com.', detail)
   if (status === 503 || status === 500 || status === 502 || status === 504)
-    return new GeminiError('busy', 'Gemini est surchargé pour le moment. Réessaie dans quelques instants.', detail)
+    return new AiError('busy', 'Gemini est surchargé pour le moment. Réessaie dans quelques instants.', detail)
   if (status === 404)
-    return new GeminiError('other', 'Modèle Gemini introuvable.', detail)
-  return new GeminiError('other', `Erreur Gemini (${status}).`, detail)
+    return new AiError('other', 'Modèle Gemini introuvable.', detail)
+  return new AiError('other', `Erreur Gemini (${status}).`, detail)
 }
 
 /** Vérifie qu'une clé fonctionne (bouton « Tester » des Réglages). */
@@ -266,5 +247,5 @@ export async function testApiKey(key: string): Promise<void> {
     parts: [{ text: 'Réponds simplement ok = true.' }],
     schema: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] },
   })
-  if (!r || typeof r.ok !== 'boolean') throw new GeminiError('other', 'Réponse inattendue de Gemini.')
+  if (!r || typeof r.ok !== 'boolean') throw new AiError('other', 'Réponse inattendue de Gemini.')
 }
