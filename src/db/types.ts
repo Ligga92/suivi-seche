@@ -51,6 +51,8 @@ export interface Settings {
   stock?: { items: StockItem[]; updatedAt: number }
   /** Proposition de lissage ignorée (semaine et surplus à ce moment-là). */
   budgetIgnored?: { week: DayKey; net: number }
+  /** Dernier import Apple Santé (pas et sommeil). */
+  healthImportedAt?: number
   lastBackupAt?: number
 }
 

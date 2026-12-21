@@ -5,6 +5,7 @@ import { patchDay } from '../../db/journal'
 import type { Day } from '../../db/types'
 import { fmt, fmt1 } from '../../lib/format'
 import { ProgressBar } from './MoreNutrients'
+import { HealthImportRow } from '../health/HealthImport'
 
 const GLASS = 250
 
@@ -75,6 +76,7 @@ export function DayInfoCard({ day, kcalRest, kcalTraining, stepsGoal }: {
         onCommit={(sleepHours) => patchDay(day.date, { sleepHours })}
         onClear={() => patchDay(day.date, { sleepHours: undefined })}
       />
+      <HealthImportRow />
     </Group>
   )
 }
