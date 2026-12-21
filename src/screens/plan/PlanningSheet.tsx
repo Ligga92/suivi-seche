@@ -10,7 +10,12 @@ import { copyText } from '../../lib/coach'
 import { addDays, fromKey, todayKey } from '../../lib/date'
 import { fmt, shortDate } from '../../lib/format'
 import { MEAL_SHORT } from '../../lib/meals'
+import { analyzeRecipeUrl } from '../../lib/ai'
+import { saveRecipe } from '../../db/meals'
+import { setStock } from '../../db/settings'
+import { mergeStock } from '../../lib/stock'
 import {
+  extractUrls, shoppingToStock,
   addPlannedToJournal, generatePlan, planProteinGap, planTotals, proteinShopping, replacePlanned, shoppingList, shoppingText, swapPlanned, usePlan,
 } from '../../lib/plan'
 import { fmtQty } from '../../lib/portions'
@@ -33,8 +38,9 @@ export function PlanningSheet({ open, onClose }: { open: boolean; onClose: () =>
   const [replace, setReplace] = useState<PlanMeal | null>(null)
   const [move, setMove] = useState<PlanMeal | null>(null)
   const [shopping, setShopping] = useState<string | null>(null)
+  const [jow, setJow] = useState(false)
 
-  useEffect(() => { if (open) { setChoosing(false); setShopping(null) } }, [open])
+  useEffect(() => { if (open) { setChoosing(false); setShopping(null); setJow(false) } }, [open])
 
   const generate = async () => {
     const list = (recipes ?? []).filter((r) => picked.has(r.id!))
@@ -57,10 +63,21 @@ export function PlanningSheet({ open, onClose }: { open: boolean; onClose: () =>
             <Segmented value={week} onChange={setWeek} options={[{ value: 'this', label: 'Cette semaine' }, { value: 'next', label: 'Semaine prochaine' }]} />
           </div>
 
-          {shopping !== null ? (
+          {jow ? (
+            <JowWeek start={start} onDone={() => setJow(false)} />
+          ) : shopping !== null ? (
             <ShoppingView text={shopping} buys={buys} onBack={() => setShopping(null)} />
           ) : showChooser ? (
-            <RecipeChooser recipes={recipes ?? []} picked={picked} onChange={setPicked} onGenerate={generate} onCancel={plan?.length ? () => setChoosing(false) : undefined} />
+            <>
+              <button onClick={() => setJow(true)} className="pressable mt-4 flex min-h-[58px] w-full items-center gap-3 rounded-2xl bg-card px-4 text-left">
+                <span className="text-[22px]">🔗</span>
+                <span className="text-[15px] leading-tight font-semibold">
+                  Semaine Jow en un collage
+                  <span className="block text-[12px] font-normal text-muted">Colle tes liens : recettes importées, placées et ajoutées au stock</span>
+                </span>
+              </button>
+              <RecipeChooser recipes={recipes ?? []} picked={picked} onChange={setPicked} onGenerate={generate} onCancel={plan?.length ? () => setChoosing(false) : undefined} />
+            </>
           ) : (
             <>
               {buys.length > 0 && (
@@ -191,6 +208,79 @@ function ShoppingView({ text, buys, onBack }: { text: string; buys: string[]; on
         </button>
         <button onClick={onBack} className="pressable mt-1 min-h-11 w-full text-[15px] text-accent">Retour au planning</button>
       </div>
+    </div>
+  )
+}
+
+/** Plusieurs liens Jow d'un coup : import de chaque recette, planning de la semaine, ingrédients au stock. */
+function JowWeek({ start, onDone }: { start: DayKey; onDone: () => void }) {
+  const settings = useSettings()
+  const [text, setText] = useState('')
+  const [progress, setProgress] = useState<{ done: number; total: number; failed: string[] } | null>(null)
+  const urls = extractUrls(text)
+  const hasClaude = !!settings.claudeApiKey
+
+  const run = async () => {
+    const imported: Recipe[] = []
+    const failed: string[] = []
+    setProgress({ done: 0, total: urls.length, failed })
+    for (const [i, url] of urls.entries()) {
+      try {
+        const r = await analyzeRecipeUrl(url)
+        if (r.items.length) imported.push(await saveRecipe({ name: r.name?.trim() || `Recette Jow ${i + 1}`, ingredients: r.items.map((x) => ({ ...x, source: 'ai' as const })), servings: r.servings ?? 1 }))
+        else failed.push(url)
+      } catch {
+        failed.push(url)
+      }
+      setProgress({ done: i + 1, total: urls.length, failed: [...failed] })
+    }
+    if (!imported.length) return
+    await generatePlan(start, imported, settings.goals)
+    const plan = await db.plan.where('date').between(start, addDays(start, 6), true, true).toArray()
+    const items = shoppingToStock(await shoppingList(plan.filter((m) => m.recipeId && imported.some((r) => r.id === m.recipeId))))
+    await setStock(mergeStock(settings.stock?.items ?? [], items))
+    showToast(`${imported.length} recette${imported.length > 1 ? 's' : ''} au planning, ${items.length} produits au stock`)
+    if (!failed.length) onDone()
+  }
+
+  if (!hasClaude) {
+    return <p className="mt-6 px-4 text-center text-[15px] leading-snug text-muted">Pour lire les pages Jow, ajoute ta clé API Claude dans Réglages › Intelligence artificielle. Sinon, importe chaque recette en collant son texte (Recettes › Nouvelle recette).</p>
+  }
+  return (
+    <div className="mt-4">
+      {!progress ? (
+        <>
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            rows={6}
+            placeholder={'Colle tes liens Jow (un par ligne)\nhttps://jow.fr/recipes/…'}
+            className="w-full resize-none rounded-xl bg-card p-3 text-[15px] leading-snug outline-none placeholder:text-muted"
+          />
+          <p className="mt-1 px-1 text-[13px] text-muted">{urls.length ? `${urls.length} lien${urls.length > 1 ? 's' : ''} trouvé${urls.length > 1 ? 's' : ''}` : 'Aucun lien pour l’instant'}</p>
+          <div className="sticky bottom-0 -mx-4 mt-4 bg-card2 px-4 pt-2 pb-1">
+            <button onClick={run} disabled={!urls.length} className="pressable min-h-[52px] w-full rounded-2xl bg-accent text-[17px] font-semibold text-white disabled:opacity-40">
+              Importer et planifier
+            </button>
+            <button onClick={onDone} className="pressable mt-1 min-h-11 w-full text-[15px] text-muted">Annuler</button>
+          </div>
+        </>
+      ) : (
+        <div className="py-6 text-center">
+          {progress.done < progress.total && <div className="mx-auto size-8 animate-spin rounded-full border-[3px] border-white/15 border-t-accent" />}
+          <p className="mt-3 text-[16px] font-semibold">
+            {progress.done < progress.total ? `Recette ${progress.done + 1} sur ${progress.total}…` : 'Terminé'}
+          </p>
+          {progress.failed.length > 0 && progress.done === progress.total && (
+            <>
+              <p className="mt-2 px-4 text-[14px] leading-snug text-muted">
+                {progress.failed.length} lien{progress.failed.length > 1 ? 's' : ''} illisible{progress.failed.length > 1 ? 's' : ''} (page Jow chargée en JavaScript, ou web fetch désactivé) : importe-les en collant le texte de la recette.
+              </p>
+              <button onClick={onDone} className="pressable mt-3 min-h-11 rounded-full bg-white/8 px-5 text-[15px] font-semibold text-accent">Voir le planning</button>
+            </>
+          )}
+        </div>
+      )}
     </div>
   )
 }

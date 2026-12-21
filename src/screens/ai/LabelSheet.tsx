@@ -36,10 +36,12 @@ interface Props {
   /** Aliment enregistré : ouvrir la fiche aliment. */
   onSaved: (d: FoodDraft) => void
   onSettings: () => void
+  /** Photo déjà prise (bouton photo universel) : lecture lancée tout de suite. */
+  initialPhoto?: File | null
 }
 
 /** Scanner une étiquette : photo du tableau nutritionnel → colonnes lues par l'IA → vérification → Mes aliments. */
-export function LabelSheet({ open, barcode, onClose, onSaved, onSettings }: Props) {
+export function LabelSheet({ open, barcode, onClose, onSaved, onSettings, initialPhoto }: Props) {
   const [step, setStep] = useState<Step>({ s: 'photo' })
   const [photo, setPhoto] = useState<File | null>(null)
   const [col, setCol] = useState(0)
@@ -53,8 +55,10 @@ export function LabelSheet({ open, barcode, onClose, onSaved, onSettings }: Prop
   const ai = useAiRun()
 
   useEffect(() => {
-    if (open) { setStep({ s: 'photo' }); setPhoto(null) }
-  }, [open])
+    if (!open) return
+    setStep({ s: 'photo' }); setPhoto(null)
+    if (initialPhoto) void read(initialPhoto)
+  }, [open, initialPhoto]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const read = async (f: File, preferLite = false) => {
     setPhoto(f)

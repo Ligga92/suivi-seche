@@ -16,9 +16,13 @@ import { FoodSheet, type FoodTarget } from '../add/FoodSheet'
 import { CalendarSheet, MultiDateSheet } from './CalendarSheet'
 import { DayInfoCard, WaterCard } from './DayCards'
 import { IdeasButton } from '../add/AddSheet'
+import { PhotoBigButton } from '../photo/PhotoRouter'
 import { WeekBudgetCard } from './WeekBudgetCard'
 import { PlannedToday } from '../plan/PlannedToday'
 import { ChecklistCard } from './ChecklistCard'
+import { RoutineCard } from './RoutineCard'
+import { AdjustCard } from './AdjustCard'
+import { ensureMonthlyAdjust } from '../../lib/autoAdjust'
 import { PhotoReminderCard } from '../body/PhotoSeries'
 import { ReviewCard } from '../review/ReviewCard'
 import { ensureLastWeekReview } from '../../lib/review'
@@ -37,10 +41,12 @@ interface Props {
   onSettings: () => void
   /** « Enregistrer comme repas » : ouvre l'éditeur de repas pré-rempli. */
   onSaveAsMeal: (entries: Entry[]) => void
+  /** Bouton photo universel. */
+  onPhoto: () => void
 }
 
 /** Écran principal : la journée en cours. */
-export function JournalScreen({ date, onDateChange, onAdd, onIdeas, onSettings, onSaveAsMeal }: Props) {
+export function JournalScreen({ date, onDateChange, onAdd, onIdeas, onPhoto, onSettings, onSaveAsMeal }: Props) {
   const { goals } = useSettings()
   const day = useDay(date)
   const entries = useEntries(date)
@@ -59,7 +65,7 @@ export function JournalScreen({ date, onDateChange, onAdd, onIdeas, onSettings, 
   const pace = date === today ? proteinPace(targets.protein, totals.protein, recents?.list ?? []) : undefined
 
   // Bilan de la semaine dernière : créé à la première ouverture de la semaine, affiché jusqu'à ce qu'on le ferme.
-  useEffect(() => { void ensureLastWeekReview() }, [])
+  useEffect(() => { void ensureLastWeekReview(); void ensureMonthlyAdjust() }, [])
   const review = useLiveQuery(() => db.reviews.orderBy('week').last(), [])
   const rel = date === today ? "Aujourd'hui" : date === addDays(today, -1) ? 'Hier' : date === addDays(today, 1) ? 'Demain' : null
 
@@ -110,7 +116,9 @@ export function JournalScreen({ date, onDateChange, onAdd, onIdeas, onSettings, 
 
       <div className="space-y-3 px-4 pt-2">
         {date === today && review && !review.dismissed && <ReviewCard review={review} />}
+        {date === today && <AdjustCard />}
         {date === today && <PhotoReminderCard />}
+        {date === today && entries && <RoutineCard date={date} entries={entries} />}
         <Rings totals={totals} targets={targets} pace={pace} />
         <MoreNutrients
           bars={[
@@ -122,7 +130,10 @@ export function JournalScreen({ date, onDateChange, onAdd, onIdeas, onSettings, 
         />
         <WeekBudgetCard date={date} />
         <PlannedToday date={date} />
-        <IdeasButton onClick={onIdeas} />
+        <div className="grid grid-cols-2 gap-2.5 [&>button]:mt-0">
+          <PhotoBigButton onClick={onPhoto} compact />
+          <IdeasButton onClick={onIdeas} />
+        </div>
         <WaterCard day={day} goalMl={goals.waterMl} />
         <ChecklistCard day={day} />
         <div className="pt-3">

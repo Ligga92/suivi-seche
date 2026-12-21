@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { TabBar, type Tab } from './components/TabBar'
 import { Toast } from './components/Toast'
 import { db } from './db/db'
@@ -24,6 +24,8 @@ import { WhatToEatSheet } from './screens/ideas/WhatToEatSheet'
 import { RestaurantSheet } from './screens/resto/RestaurantSheet'
 import { PlanningSheet } from './screens/plan/PlanningSheet'
 import { AlcoholSheet } from './screens/alcohol/AlcoholSheet'
+import { PhotoRouter } from './screens/photo/PhotoRouter'
+import { KIND_LABEL, type Detected } from './lib/photoKind'
 
 // Le scanner (et sa bibliothèque de lecture, ~500 Ko) n'est chargé qu'à la première ouverture.
 // Tendances et Corps (avec la bibliothèque de graphiques) : chargés à la première ouverture de l'onglet.
@@ -49,10 +51,15 @@ export default function App() {
   // Produit scanné inconnu, à créer via l'ajout rapide.
   const [newProduct, setNewProduct] = useState<NewProduct | null>(null)
   // IA : lecture d'étiquette (avec code-barres éventuel) et repas en photo / texte.
-  const [label, setLabel] = useState<{ open: boolean; barcode?: string }>({ open: false })
-  const [ai, setAi] = useState<{ open: boolean; mode: AiMode }>({ open: false, mode: 'photo' })
-  const [ideasOpen, setIdeasOpen] = useState(false)
-  const [restoOpen, setRestoOpen] = useState(false)
+  const [label, setLabel] = useState<{ open: boolean; barcode?: string; photo?: File }>({ open: false })
+  const [ai, setAi] = useState<{ open: boolean; mode: AiMode; photo?: File }>({ open: false, mode: 'photo' })
+  const [ideas, setIdeas] = useState<{ open: boolean; photos?: File[] }>({ open: false })
+  const [resto, setResto] = useState<{ open: boolean; photos?: File[] }>({ open: false })
+  const [scanCode, setScanCode] = useState<string | undefined>()
+  // Bouton photo universel : photo en cours de reconnaissance (ou à classer à la main).
+  const [photo, setPhoto] = useState<{ file: File | null; choose: boolean }>({ file: null, choose: false })
+  const photoInput = useRef<HTMLInputElement>(null)
+  const lastPhoto = useRef<File | null>(null)
   const [planOpen, setPlanOpen] = useState(false)
   const [alcoholOpen, setAlcoholOpen] = useState(false)
 
@@ -85,6 +92,29 @@ export default function App() {
     const recipe = await db.recipes.get(id)
     if (recipe) setRecipeEditor({ open: true, recipe })
   }
+  const takePhoto = () => photoInput.current?.click()
+  /** Photo reconnue (ou classée à la main) : on ferme les autres parcours et on ouvre le bon. */
+  const routePhoto = (d: Detected) => {
+    const f = photo.file ?? lastPhoto.current
+    setPhoto({ file: null, choose: false })
+    if (!f) return
+    lastPhoto.current = f
+    setAi((a) => ({ ...a, open: false })); setLabel({ open: false }); setResto({ open: false }); setIdeas({ open: false }); setScanOpen(false)
+    setTimeout(() => {
+      if (d.kind === 'plate') setAi({ open: true, mode: 'photo', photo: f })
+      else if (d.kind === 'label') setLabel({ open: true, barcode: d.barcode, photo: f })
+      else if (d.kind === 'barcode') { setScanCode(d.barcode); setScanOpen(true) }
+      else if (d.kind === 'menu') setResto({ open: true, photos: [f] })
+      else { setMeal(autoMeal()); setIdeas({ open: true, photos: [f] }) }
+      showToast(`Photo : ${KIND_LABEL[d.kind].toLowerCase()}`, {
+        label: 'Changer',
+        run: () => {
+          setAi((a) => ({ ...a, open: false })); setLabel({ open: false }); setResto({ open: false }); setIdeas({ open: false }); setScanOpen(false)
+          setPhoto({ file: f, choose: true })
+        },
+      })
+    }, 250)
+  }
   const openAdd = (m: MealSlot) => {
     setMeal(m)
     setAddOpen(true)
@@ -102,7 +132,8 @@ export default function App() {
               date={date}
               onDateChange={setDate}
               onAdd={openAdd}
-              onIdeas={() => { setMeal(autoMeal()); setIdeasOpen(true) }}
+              onIdeas={() => { setMeal(autoMeal()); setIdeas({ open: true }) }}
+              onPhoto={takePhoto}
               onSettings={openSettings}
               onSaveAsMeal={(entries) => setMealDraft({ items: itemsFromEntries(entries) })}
             />}
@@ -128,14 +159,15 @@ export default function App() {
           setNewProduct(null)
           setQuickOpen(true)
         }}
-        onScan={() => setScanOpen(true)}
+        onScan={() => { setScanCode(undefined); setScanOpen(true) }}
         onAiPhoto={() => setAi({ open: true, mode: 'photo' })}
         onLabel={() => setLabel({ open: true })}
-        onIdeas={() => setIdeasOpen(true)}
+        onIdeas={() => setIdeas({ open: true })}
+        onPhoto={takePhoto}
         onOpenMeal={setMealSheet}
         onNewMeal={() => setMealDraft({})}
         onNewRecipe={() => setRecipeEditor({ open: true })}
-        onResto={() => setRestoOpen(true)}
+        onResto={() => setResto({ open: true })}
         onPlanning={() => setPlanOpen(true)}
         onAlcohol={() => setAlcoholOpen(true)}
       />
@@ -174,6 +206,7 @@ export default function App() {
         onClose={() => setLabel({ open: false })}
         onSaved={(draft) => setFood({ kind: 'add', draft, date, meal })}
         onSettings={openSettings}
+        initialPhoto={label.photo}
       />
       <AiMealSheet
         open={ai.open}
@@ -184,14 +217,16 @@ export default function App() {
         onClose={() => setAi((a) => ({ ...a, open: false }))}
         onAdded={showJournal}
         onSettings={openSettings}
+        initialPhoto={ai.photo}
       />
 
       <RestaurantSheet
-        open={restoOpen}
+        open={resto.open}
+        initialPhotos={resto.photos}
         date={date}
         meal={meal}
         onMealChange={setMeal}
-        onClose={() => setRestoOpen(false)}
+        onClose={() => setResto((r) => ({ ...r, open: false }))}
         onAdded={showJournal}
         onSettings={openSettings}
       />
@@ -199,11 +234,12 @@ export default function App() {
       <AlcoholSheet open={alcoholOpen} date={date} meal={meal} onClose={() => setAlcoholOpen(false)} />
 
       <WhatToEatSheet
-        open={ideasOpen}
+        open={ideas.open}
+        initialPhotos={ideas.photos}
         date={date}
         meal={meal}
         onMealChange={setMeal}
-        onClose={() => setIdeasOpen(false)}
+        onClose={() => setIdeas((i) => ({ ...i, open: false }))}
         onAdded={showJournal}
         onSettings={openSettings}
       />
@@ -211,6 +247,7 @@ export default function App() {
       {scanOpen && (
         <Suspense fallback={<div className="app-frame z-[55] bg-black" />}>
         <ScannerScreen
+          initialCode={scanCode}
           onClose={() => setScanOpen(false)}
           onFound={(draft) => {
             setScanOpen(false)
@@ -229,6 +266,19 @@ export default function App() {
         />
         </Suspense>
       )}
+
+      <PhotoRouter file={photo.file} choose={photo.choose} onRoute={routePhoto} onClose={() => setPhoto({ file: null, choose: false })} />
+      <input
+        ref={photoInput}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0]
+          e.target.value = ''
+          if (f) { lastPhoto.current = f; setPhoto({ file: f, choose: false }) }
+        }}
+      />
 
       {settingsOpen && <SettingsScreen onBack={() => setSettingsOpen(false)} />}
       <Toast />

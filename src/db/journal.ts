@@ -7,6 +7,7 @@ import { addDays } from '../lib/date'
 import { treatAdjustments } from '../lib/treats'
 import { weekStart } from '../lib/week'
 import { DEFAULT_GOALS } from './settings'
+import { giveBackToStock, takeFromStock } from '../lib/stock'
 
 /** Entrées d'un jour, en direct. `undefined` pendant le chargement. */
 export function useEntries(date: DayKey): Entry[] | undefined {
@@ -43,6 +44,13 @@ export async function patchDay(date: DayKey, patch: Partial<Omit<Day, 'date'>>):
 export type NewEntry = Omit<Entry, 'id' | 'createdAt' | 'totals'>
 
 export async function addEntry(e: NewEntry): Promise<number> {
+  const id = await addEntryOnly(e)
+  // « Mon stock » : on déduit la quantité si on la suit (sans bloquer l'ajout).
+  takeFromStock(e).then((stockTaken) => stockTaken && db.entries.update(id, { stockTaken })).catch(() => undefined)
+  return id
+}
+
+async function addEntryOnly(e: NewEntry): Promise<number> {
   return db.transaction('rw', db.entries, db.foods, async () => {
     const id = await db.entries.add({ ...e, totals: scale(e.per100g, e.grams), createdAt: Date.now() })
     // Statistiques d'usage de l'aliment (pour « Récents » et le tri).
@@ -76,19 +84,23 @@ export async function deleteEntries(ids: number[]): Promise<Entry[]> {
     const removed = (await db.entries.bulkGet(ids)).filter((e): e is Entry => !!e)
     await db.entries.bulkDelete(ids)
     return removed
+  }).then(async (removed) => {
+    await giveBackToStock(removed).catch(() => undefined)
+    return removed
   })
 }
 
 /** Remet des entrées supprimées (bouton « Annuler »). */
 export async function restoreEntries(entries: Entry[]): Promise<void> {
   await db.entries.bulkPut(entries)
+  await giveBackToStock(entries, -1).catch(() => undefined)
 }
 
 /** Copie toutes les entrées d'un jour vers un autre (nouvelles entrées, mêmes moments). */
 export async function copyDay(from: DayKey, to: DayKey): Promise<number> {
   const src = await db.entries.where('date').equals(from).sortBy('createdAt')
   const now = Date.now()
-  await db.entries.bulkAdd(src.map(({ id: _id, ...e }, i) => ({ ...e, date: to, createdAt: now + i })))
+  await db.entries.bulkAdd(src.map(({ id: _id, stockTaken: _s, ...e }, i) => ({ ...e, date: to, createdAt: now + i })))
   return src.length
 }
 
@@ -99,7 +111,7 @@ export async function copyDay(from: DayKey, to: DayKey): Promise<number> {
 export async function copyMeal(from: DayKey, slot: MealSlot, to: DayKey[], toSlot: MealSlot = slot): Promise<number[]> {
   const src = await db.entries.where('[date+meal]').equals([from, slot]).sortBy('createdAt')
   const now = Date.now()
-  const rows = to.flatMap((date) => src.map(({ id: _id, ...e }, i) => ({ ...e, date, meal: toSlot, createdAt: now + i })))
+  const rows = to.flatMap((date) => src.map(({ id: _id, stockTaken: _s, ...e }, i) => ({ ...e, date, meal: toSlot, createdAt: now + i })))
   return (await db.entries.bulkAdd(rows, { allKeys: true })) as number[]
 }
 

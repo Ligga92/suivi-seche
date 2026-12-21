@@ -312,22 +312,29 @@ export async function readStock(input: { photos: Blob[]; text: string }, opts: A
       ? `Voici aussi ma liste (courses, commande ou saisie rapide) :\n${input.text.trim()}`
       : 'Liste les aliments visibles sur ces photos.',
   })
-  const r = await ask<{ items: Array<{ name: string; qty: string }> }>({
+  const r = await ask<{ items: Array<{ name: string; qty: string; grams: number; count: number }> }>({
     system:
       'Tu dresses l’inventaire alimentaire de l’utilisateur à partir de photos de son frigo ou de ses placards, et/ou d’une liste ' +
-      '(commande de supermarché copiée d’un mail, liste de courses, saisie rapide). Donne chaque aliment une seule fois, avec un nom court et générique ' +
+      '(commande Carrefour copiée du mail ou de l’appli, liste de courses Jow, saisie rapide). Donne chaque aliment une seule fois, avec un nom court et générique ' +
       'en français (« Blanc de poulet », « Riz basmati », « Skyr nature », « Courgettes ») et la quantité si elle est connue (« 500 g », « 6 », « 1 paquet », sinon chaîne vide). ' +
+      'Multiplie par le nombre d’articles commandés (« 2 x Skyr 4 x 150 g » = 8 pots, 1200 g). ' +
+      'grams = quantité totale en grammes (ml pour les liquides), 0 si inconnue ; count = nombre d’unités pour ce qui se compte (œufs, pots, yaourts, boîtes, fruits), 0 sinon. ' +
       'Ignore les produits non alimentaires (lessive, papier…), les prix et les frais de livraison. N’invente rien.',
     parts,
     schema: {
       type: 'object',
       properties: {
-        items: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, qty: { type: 'string' } }, required: ['name', 'qty'] } },
+        items: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, qty: { type: 'string' }, grams: { type: 'number' }, count: { type: 'number' } }, required: ['name', 'qty', 'grams', 'count'] } },
       },
       required: ['items'],
     },
   }, opts)
-  return (r.items ?? []).filter((i) => i.name?.trim()).map((i) => ({ name: i.name.trim(), qty: i.qty?.trim() || undefined }))
+  return (r.items ?? []).filter((i) => i.name?.trim()).map((i) => ({
+    name: i.name.trim(), qty: i.qty?.trim() || undefined,
+    // On suit les unités si elles se comptent, sinon le poids.
+    count: i.count > 0 ? Math.round(i.count) : undefined,
+    grams: !(i.count > 0) && i.grams > 0 ? Math.round(i.grams) : undefined,
+  }))
 }
 
 export interface MealIdea {
@@ -474,4 +481,29 @@ export async function readMenu(photos: Blob[], ctx: { remaining: IdeasContext['r
   const dishes = (r.dishes ?? []).filter((d) => d.name?.trim() && d.kcal > 0)
   const best = (r.best ?? []).filter((i) => Number.isInteger(i) && i >= 0 && i < dishes.length).slice(0, 3)
   return { dishes, best, why: (r.why ?? []).slice(0, best.length) }
+}
+
+/* ---------- Bouton photo universel ---------- */
+
+export type PhotoKind = 'plate' | 'label' | 'barcode' | 'menu' | 'stock'
+
+/** Que montre la photo ? (assiette, étiquette nutritionnelle, code-barres, carte de resto, frigo/placard ou courses). */
+export async function classifyPhoto(photo: Blob, opts: AiOptions = {}): Promise<{ kind: PhotoKind; barcode: string }> {
+  const r = await ask<{ kind: PhotoKind; barcode: string }>({
+    system:
+      'Classe la photo dans une seule catégorie : plate = un plat, une assiette, un repas ou un aliment prêt à manger ; ' +
+      'label = un tableau des valeurs nutritionnelles sur un emballage ; barcode = un code-barres de produit bien visible (sans tableau nutritionnel) ; ' +
+      'menu = une carte ou un menu de restaurant ; stock = l’intérieur d’un frigo, d’un placard, des courses étalées ou un ticket de caisse. ' +
+      'Si un code-barres est lisible, recopie ses chiffres dans barcode, sinon chaîne vide.',
+    parts: [await imagePart(photo), { text: 'Quelle catégorie ?' }],
+    schema: {
+      type: 'object',
+      properties: {
+        kind: { type: 'string', enum: ['plate', 'label', 'barcode', 'menu', 'stock'] },
+        barcode: { type: 'string' },
+      },
+      required: ['kind', 'barcode'],
+    },
+  }, { ...opts, preferLite: true })
+  return { kind: r.kind, barcode: (r.barcode ?? '').replace(/\D/g, '') }
 }

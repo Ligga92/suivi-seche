@@ -24,10 +24,11 @@ interface Props {
   onClose: () => void
   onAdded: () => void
   onSettings: () => void
+  initialPhotos?: File[]
 }
 
 /** Mode resto : photo(s) de la carte → plats estimés, 3 meilleurs choix pour ce qu'il me reste, « J'ai pris ça ». */
-export function RestaurantSheet({ open, date, meal, onMealChange, onClose, onAdded, onSettings }: Props) {
+export function RestaurantSheet({ open, date, meal, onMealChange, onClose, onAdded, onSettings, initialPhotos }: Props) {
   const { goals } = useSettings()
   const day = useDay(date)
   const entries = useEntries(date)
@@ -40,16 +41,17 @@ export function RestaurantSheet({ open, date, meal, onMealChange, onClose, onAdd
   useEffect(() => {
     if (!open) return
     ai.cancel()
-    setStep({ s: 'photos' }); setPhotos([]); setShowAll(false)
-  }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+    setStep({ s: 'photos' }); setPhotos(initialPhotos ?? []); setShowAll(false)
+    if (initialPhotos?.length) void analyze(false, initialPhotos)
+  }, [open, initialPhotos]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const targets = dayTargets(goals, day.training, day.kcalAdjust)
   const eaten = sumNutrients((entries ?? []).map((e) => e.totals))
   const remaining = { kcal: targets.kcal - eaten.kcal, protein: targets.protein - eaten.protein, carbs: targets.carbs - eaten.carbs, fat: targets.fat - eaten.fat }
 
-  const analyze = async (preferLite = false) => {
+  const analyze = async (preferLite = false, list = photos) => {
     setStep({ s: 'reading' })
-    const r = await ai.run((opts) => readMenu(photos, { remaining, moment: MEAL_LABELS[meal], training: day.training }, opts), preferLite)
+    const r = await ai.run((opts) => readMenu(list, { remaining, moment: MEAL_LABELS[meal], training: day.training }, opts), preferLite)
     if (!r) return
     if (!r.ok) return setStep({ s: 'error', error: r.error })
     if (!r.value.dishes.length) return setStep({ s: 'error', error: new Error('Aucun plat reconnu sur la carte') })

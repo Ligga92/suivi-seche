@@ -1,6 +1,7 @@
 import { useMemo, useState, type ComponentType, type SVGProps } from 'react'
 import { BottomSheet } from '../../components/BottomSheet'
 import { Chips } from '../../components/Chips'
+import { PhotoBigButton } from '../photo/PhotoRouter'
 import { IconBarcode, IconBolt, IconCamera, IconClose, IconLabel, IconPlus, IconSearch } from '../../components/icons'
 import { addEntry, deleteEntries } from '../../db/journal'
 import { addItemsToJournal, itemsTotals, useSavedMeals } from '../../db/meals'
@@ -41,11 +42,12 @@ interface Props {
   onNewRecipe: () => void
   onResto: () => void
   onAlcohol: () => void
+  onPhoto: () => void
   onPlanning: () => void
 }
 
 /** Panneau « Ajouter au … » ouvert par le bouton +. */
-export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, onScan, onAiPhoto, onLabel, onIdeas, onOpenFood, onOpenMeal, onNewMeal, onNewRecipe, onResto, onPlanning, onAlcohol }: Props) {
+export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, onScan, onAiPhoto, onLabel, onIdeas, onOpenFood, onOpenMeal, onNewMeal, onNewRecipe, onResto, onPlanning, onAlcohol, onPhoto }: Props) {
   const [query, setQuery] = useState('')
   const [tab, setTab] = useState<ListTab>('recent')
   // Recherche instantanée : Mes aliments + CIQUAL + recettes (et les repas enregistrés, à part).
@@ -144,7 +146,8 @@ export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, 
           </div>
         ) : (
           <>
-            <div className="mt-2 grid grid-cols-2 gap-2.5">
+            <div className="mt-2"><PhotoBigButton onClick={onPhoto} /></div>
+            <div className="mt-2.5 grid grid-cols-2 gap-2.5">
               <Action Icon={IconBarcode} label="Scanner un code-barres" color="var(--color-carbs)" onClick={onScan} />
               <Action Icon={IconCamera} label="Photo IA" color="var(--color-fiber)" sub="ou décrire en texte" onClick={onAiPhoto} />
               <Action Icon={IconLabel} label="Scanner une étiquette" color="var(--color-protein)" onClick={onLabel} />

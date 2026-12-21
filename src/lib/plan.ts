@@ -8,7 +8,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import { addEntry } from '../db/journal'
 import { addItemsToJournal } from '../db/meals'
-import type { DayKey, Goals, MealSlot, Nutrients, PlanMeal, Portion, Recipe, SavedMealItem } from '../db/types'
+import type { DayKey, Goals, MealSlot, Nutrients, PlanMeal, Portion, Recipe, SavedMealItem, StockItem } from '../db/types'
 import { addDays, todayKey } from './date'
 import { fmt } from './format'
 import { baseKcal, scale, sumNutrients } from './nutrition'
@@ -157,4 +157,16 @@ export function planProteinGap(meals: PlanMeal[], goals: Goals): number {
   const dates = new Set(meals.map((m) => m.date))
   const planned = meals.reduce((s, m) => s + planTotals(m).protein, 0)
   return Math.round(goals.protein * (1 - OTHER_PROTEIN) * dates.size - planned)
+}
+
+/* ---------- Semaine Jow en un collage ---------- */
+
+/** Adresses trouvées dans un texte collé (une ou plusieurs par ligne). */
+export const extractUrls = (text: string) => [...new Set(text.match(/https?:\/\/[^\s<>"')]+/g) ?? [])]
+
+/** Ingrédients du planning → produits à ajouter au stock (unités si on les compte, sinon poids). */
+export function shoppingToStock(lines: ShoppingLine[]): StockItem[] {
+  return lines.map((l) => (l.unit && l.count && !l.unit.ml
+    ? { name: l.name, count: Math.ceil(l.count) }
+    : { name: l.name, grams: Math.round(l.grams) }))
 }

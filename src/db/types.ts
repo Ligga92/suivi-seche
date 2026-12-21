@@ -57,6 +57,23 @@ export interface Settings {
   checklist?: ChecklistItem[]
   /** Rappel photos et mensurations repoussé jusqu'à cette date. */
   photoReminderSnooze?: DayKey
+  /** Repas habituels désactivés (clés de routine). */
+  routinesOff?: string[]
+  /** Repas habituels ignorés pour la journée. */
+  routineSkip?: { date: DayKey; keys: string[] }
+  /** Ajustement mensuel automatique des calories (dernier contrôle et dernier changement). */
+  autoAdjust?: {
+    checkedOn: DayKey
+    last?: {
+      date: DayKey
+      kgPerWeek: number
+      tdee: number
+      before: { kcalRest: number; kcalTraining: number }
+      after: { kcalRest: number; kcalTraining: number }
+      seen?: boolean
+      undone?: boolean
+    }
+  }
   lastBackupAt?: number
 }
 
@@ -92,6 +109,12 @@ export interface StockItem {
   name: string
   /** Quantité libre : « 500 g », « 6 », « 1 paquet ». */
   qty?: string
+  /** Quantité restante en g (ou ml), si connue : déduite à chaque ajout au journal. */
+  grams?: number
+  /** Nombre d'unités restantes (œufs, pots…), si connu. */
+  count?: number
+  /** Date d'ajout au stock (signalé au-delà de 10 jours). */
+  addedAt?: number
 }
 
 export interface Food {
@@ -138,6 +161,8 @@ export interface Entry {
   totals: Nutrients
   /** Boisson alcoolisée (compte des verres dans Tendances). */
   alcohol?: boolean
+  /** Quantité déduite de « Mon stock » à l'ajout (rendue si on supprime l'entrée). */
+  stockTaken?: { name: string; grams?: number; count?: number }
   createdAt: number
 }
 

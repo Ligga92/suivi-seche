@@ -7,14 +7,14 @@ import { useDay, useEntries } from '../../db/journal'
 import { deleteEntries } from '../../db/journal'
 import { addItemsToJournal, itemsTotals, saveRecipe } from '../../db/meals'
 import { setStock, useSettings } from '../../db/settings'
-import type { DayKey, MealSlot, SavedMealItem, StockItem } from '../../db/types'
+import type { DayKey, MealSlot, SavedMealItem } from '../../db/types'
 import { readStock, suggestMeals, type MealIdea, type MealIdeas } from '../../lib/ai'
 import { fmt } from '../../lib/format'
 import { MEAL_LABELS, MEAL_ORDER, MEAL_SHORT, MEAL_TO } from '../../lib/meals'
 import { dayTargets, sumNutrients } from '../../lib/nutrition'
 import { quantityText } from '../../lib/portions'
-import { normalize } from '../../lib/search'
 import { showToast } from '../../lib/toast'
+import { isEmpty, isOld, mergeStock, stockQty } from '../../lib/stock'
 import { copyText } from '../../lib/coach'
 import { AiBadge, AiErrorBox, Analyzing, FallbackNote, useAiRun } from '../ai/AiParts'
 import { MacroDots } from '../journal/EntryRow'
@@ -34,21 +34,10 @@ interface Props {
   onClose: () => void
   onAdded: () => void
   onSettings: () => void
+  /** Photos déjà prises (bouton photo universel) : inventaire lancé tout de suite. */
+  initialPhotos?: File[]
 }
 
-/** Ajoute des aliments au stock sans doublon (même nom, accents et casse ignorés). */
-function mergeStock(stock: StockItem[], extra: StockItem[]): StockItem[] {
-  const out = [...stock]
-  const index = new Map(out.map((s, i) => [normalize(s.name), i]))
-  for (const e of extra) {
-    const k = normalize(e.name)
-    if (!k) continue
-    const i = index.get(k)
-    if (i === undefined) { index.set(k, out.length); out.push(e) }
-    else if (e.qty) out[i] = { ...out[i], qty: e.qty }
-  }
-  return out
-}
 
 const itemsOf = (idea: MealIdea): SavedMealItem[] => idea.ingredients.map((i) => ({ ...i, source: 'ai' as const }))
 
@@ -56,7 +45,7 @@ const itemsOf = (idea: MealIdea): SavedMealItem[] => idea.ingredients.map((i) =>
  * « Que manger ? » : je montre ce que j'ai (photos du frigo, liste de courses, saisie rapide),
  * l'IA en tire « Mon stock » (gardé sur le téléphone), puis propose 3 plats adaptés à ce qu'il me reste.
  */
-export function WhatToEatSheet({ open, date, meal, onMealChange, onClose, onAdded, onSettings }: Props) {
+export function WhatToEatSheet({ open, date, meal, onMealChange, onClose, onAdded, onSettings, initialPhotos }: Props) {
   const { goals, stock: saved } = useSettings()
   const stock = saved?.items ?? []
   const day = useDay(date)
@@ -72,8 +61,9 @@ export function WhatToEatSheet({ open, date, meal, onMealChange, onClose, onAdde
   useEffect(() => {
     if (!open) return
     ai.cancel()
-    setStep({ s: 'stock' }); setPhotos([]); setText(''); setNewItem('')
-  }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+    setStep({ s: 'stock' }); setPhotos(initialPhotos ?? []); setText(''); setNewItem('')
+    if (initialPhotos?.length) void analyzeStock(false, initialPhotos, '')
+  }, [open, initialPhotos]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Ce qu'il me reste pour la journée.
   const targets = dayTargets(goals, day.training, day.kcalAdjust)
@@ -91,9 +81,9 @@ export function WhatToEatSheet({ open, date, meal, onMealChange, onClose, onAdde
   }
 
   /** Photos et/ou texte → aliments ajoutés au stock. */
-  const analyzeStock = async (preferLite = false) => {
+  const analyzeStock = async (preferLite = false, list = photos, txt = text) => {
     setStep({ s: 'reading' })
-    const r = await ai.run((opts) => readStock({ photos, text }, opts), preferLite)
+    const r = await ai.run((opts) => readStock({ photos: list, text: txt }, opts), preferLite)
     if (!r) return
     if (!r.ok) return setStep({ s: 'error', error: r.error, retry: () => analyzeStock() })
     if (!r.value.length) return setStep({ s: 'error', error: new Error('Aucun aliment reconnu'), retry: () => setStep({ s: 'stock' }) })
@@ -106,7 +96,7 @@ export function WhatToEatSheet({ open, date, meal, onMealChange, onClose, onAdde
   const propose = async (preferLite = false) => {
     setStep({ s: 'thinking' })
     const habits = [...new Set((recents?.list ?? []).map((r) => r.draft.name))].slice(0, 15)
-    const r = await ai.run((opts) => suggestMeals({ stock, moment: MEAL_LABELS[meal], training: day.training, remaining, habits }, opts), preferLite)
+    const r = await ai.run((opts) => suggestMeals({ stock: stock.filter((x) => !isEmpty(x)).map((x) => ({ name: x.name, qty: stockQty(x) })), moment: MEAL_LABELS[meal], training: day.training, remaining, habits }, opts), preferLite)
     if (!r) return
     if (!r.ok) return setStep({ s: 'error', error: r.error, retry: () => propose() })
     if (!r.value.ideas.length) return setStep({ s: 'error', error: new Error('Aucune proposition'), retry: () => propose() })
@@ -141,11 +131,25 @@ export function WhatToEatSheet({ open, date, meal, onMealChange, onClose, onAdde
                 </button>
               )}
             </p>
+            {(stock.some(isEmpty) || stock.some((x) => !isEmpty(x) && isOld(x))) && (
+              <div className="mb-2 flex items-center justify-between gap-2 rounded-xl bg-white/6 px-3 py-2 text-[13px] leading-snug">
+                <span>
+                  {[stock.filter(isEmpty).length && `${stock.filter(isEmpty).length} épuisé${stock.filter(isEmpty).length > 1 ? 's' : ''}`,
+                    stock.filter((x) => !isEmpty(x) && isOld(x)).length && `${stock.filter((x) => !isEmpty(x) && isOld(x)).length} ajouté${stock.filter((x) => !isEmpty(x) && isOld(x)).length > 1 ? 's' : ''} il y a plus de 10 jours (encore bon ?)`]
+                    .filter(Boolean).join(' · ')}
+                </span>
+                {stock.some(isEmpty) && (
+                  <button onClick={() => setStock(stock.filter((x) => !isEmpty(x)))} className="pressable min-h-8 shrink-0 font-semibold text-accent">Retirer les épuisés</button>
+                )}
+              </div>
+            )}
             {stock.length > 0 ? (
               <div className="flex flex-wrap gap-2">
                 {stock.map((s, i) => (
-                  <span key={s.name + i} className="flex min-h-9 items-center gap-1 rounded-full bg-card pr-1 pl-3.5 text-[15px]">
-                    {s.name}{s.qty && <span className="text-muted"> · {s.qty}</span>}
+                  <span key={s.name + i} className={`flex min-h-9 items-center gap-1 rounded-full pr-1 pl-3.5 text-[15px] ${isEmpty(s) ? 'bg-fat/15 text-fat' : isOld(s) ? 'bg-carbs/15' : 'bg-card'}`}>
+                    {s.name}
+                    {isEmpty(s) ? <span> · épuisé</span> : stockQty(s) && <span className="text-muted"> · {stockQty(s)}</span>}
+                    {!isEmpty(s) && isOld(s) && <span className="text-carbs"> · +10 j</span>}
                     <button onClick={() => removeItem(i)} aria-label={`Retirer ${s.name}`} className="pressable grid size-8 place-items-center text-muted">
                       <IconClose width={14} height={14} strokeWidth={2.4} />
                     </button>

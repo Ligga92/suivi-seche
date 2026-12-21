@@ -26,10 +26,12 @@ interface Props {
   onClose: () => void
   onAdded: () => void
   onSettings: () => void
+  /** Photo déjà prise (bouton photo universel). */
+  initialPhoto?: File | null
 }
 
 /** Photo IA (assiette) et « Décrire mon repas » : estimation par l'IA, puis ajustement ligne par ligne. */
-export function AiMealSheet({ open, initialMode, date, meal, onMealChange, onClose, onAdded, onSettings }: Props) {
+export function AiMealSheet({ open, initialMode, date, meal, onMealChange, onClose, onAdded, onSettings, initialPhoto }: Props) {
   const [mode, setMode] = useState<AiMode>(initialMode)
   const [step, setStep] = useState<Step>({ s: 'input' })
   const [photo, setPhoto] = useState<File | null>(null)
@@ -43,8 +45,8 @@ export function AiMealSheet({ open, initialMode, date, meal, onMealChange, onClo
   // Remise à zéro à chaque ouverture.
   useEffect(() => {
     if (!open) return
-    setMode(initialMode); setStep({ s: 'input' }); setPhoto(null); setNote(''); setText(''); setRows([])
-  }, [open, initialMode])
+    setMode(initialPhoto ? 'photo' : initialMode); setStep({ s: 'input' }); setPhoto(initialPhoto ?? null); setNote(''); setText(''); setRows([])
+  }, [open, initialMode, initialPhoto])
 
   // Aperçu de la photo choisie.
   useEffect(() => {

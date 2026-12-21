@@ -3,14 +3,20 @@ import { Group, NumberRow, Row, Segmented } from '../components/Group'
 import { BackupSettings } from './BackupSettings'
 import { AiSettings } from './AiSettings'
 import { IconChevronLeft } from '../components/icons'
-import { DEFAULT_GOALS, updateGoals, updateProfile, useSettings } from '../db/settings'
+import { DEFAULT_GOALS, DEFAULT_SETTINGS, updateGoals, updateProfile, useSettings } from '../db/settings'
+import { db } from '../db/db'
+
+async function reenableRoutines() {
+  const s = (await db.settings.get('app')) ?? DEFAULT_SETTINGS
+  await db.settings.put({ ...s, routinesOff: [] })
+}
 import { carbsGoal } from '../lib/nutrition'
 import { fmt } from '../lib/format'
 import { measureViewport } from '../lib/viewport'
 
 /** Réglages : objectifs nutritionnels et profil. Tout est enregistré automatiquement. */
 export function SettingsScreen({ onBack }: { onBack: () => void }) {
-  const { goals, profile } = useSettings()
+  const { goals, profile, routinesOff } = useSettings()
   const [persisted, setPersisted] = useState<boolean | null>(null)
   const [vp] = useState(measureViewport)
 
@@ -80,6 +86,14 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
           <AiSettings />
 
           <BackupSettings />
+
+          {!!routinesOff?.length && (
+            <Group title="Repas habituels" footer="Les repas habituels désactivés ne te sont plus proposés dans le Journal.">
+              <button onClick={() => reenableRoutines()} className="row-press min-h-11 w-full px-4 text-left text-[17px] text-accent">
+                Réactiver {routinesOff.length} repas habituel{routinesOff.length > 1 ? 's' : ''}
+              </button>
+            </Group>
+          )}
 
           <Group>
             <button

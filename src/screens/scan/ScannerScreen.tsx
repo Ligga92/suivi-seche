@@ -21,6 +21,8 @@ interface Props {
   onCreate: (code: string, name?: string, brand?: string) => void
   /** Produit inconnu : lire son étiquette avec l'IA. */
   onLabel: (code: string) => void
+  /** Code déjà lu sur une photo (bouton photo universel) : recherche directe, sans caméra. */
+  initialCode?: string
 }
 
 /** Formats des produits alimentaires uniquement : lecture plus rapide et moins d'erreurs. */
@@ -32,10 +34,10 @@ const hints = new Map<DecodeHintType, unknown>([
  * Scanner de code-barres plein écran (caméra arrière en direct).
  * Ordre de recherche : Mes aliments → Open Food Facts → « Produit inconnu ».
  */
-export function ScannerScreen({ onClose, onFound, onCreate, onLabel }: Props) {
+export function ScannerScreen({ onClose, onFound, onCreate, onLabel, initialCode }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const controls = useRef<IScannerControls | null>(null)
-  const [state, setState] = useState<State>({ step: 'scan' })
+  const [state, setState] = useState<State>(initialCode ? { step: 'search', code: initialCode } : { step: 'scan' })
   const [camError, setCamError] = useState<string | null>(null)
   const [manual, setManual] = useState(false)
   const [typed, setTyped] = useState('')
@@ -97,6 +99,8 @@ export function ScannerScreen({ onClose, onFound, onCreate, onLabel }: Props) {
       setState({ step: 'error', code, message: e instanceof OffError ? e.message : 'Erreur inattendue. Réessaie.' })
     }
   }
+
+  useEffect(() => { if (initialCode) void lookup(initialCode) }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const submitTyped = () => {
     const code = typed.replace(/\D/g, '')
