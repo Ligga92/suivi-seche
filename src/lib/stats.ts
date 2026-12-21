@@ -90,7 +90,7 @@ export function buildDays(from: DayKey, to: DayKey, entries: Entry[], days: Day[
       waterMl: d?.waterMl ?? 0,
       steps: d?.steps,
       sleepHours: d?.sleepHours,
-      target: dayTargets(goals, training).kcal,
+      target: dayTargets(goals, training, d?.kcalAdjust).kcal,
       weight: wMap.get(date),
       trend: trendAt(sortedW, date),
     }

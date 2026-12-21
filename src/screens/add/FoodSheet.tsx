@@ -310,7 +310,7 @@ function FoodSheetBody({ target, onClose, onSaved, onEditRecipe }: {
 export function NutrientTiles({ totals, date }: { totals: Nutrients; date: DayKey }) {
   const { goals } = useSettings()
   const day = useDay(date)
-  const t = dayTargets(goals, day.training)
+  const t = dayTargets(goals, day.training, day.kcalAdjust)
   const pct = (v: number, goal: number) => (goal > 0 ? Math.round((v / goal) * 100) : 0)
   return (
     <>

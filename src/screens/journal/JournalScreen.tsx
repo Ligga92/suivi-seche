@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ActionSheet } from '../../components/ActionSheet'
 import { IconChevronLeft, IconChevronRight, IconMore } from '../../components/icons'
 import { db } from '../../db/db'
@@ -16,6 +16,11 @@ import { FoodSheet, type FoodTarget } from '../add/FoodSheet'
 import { CalendarSheet, MultiDateSheet } from './CalendarSheet'
 import { DayInfoCard, WaterCard } from './DayCards'
 import { IdeasButton } from '../add/AddSheet'
+import { WeekBudgetCard } from './WeekBudgetCard'
+import { ReviewCard } from '../review/ReviewCard'
+import { ensureLastWeekReview } from '../../lib/review'
+import { useRecents } from '../../db/foods'
+import { proteinPace } from '../../lib/proteinPace'
 import { MealSection } from './MealSection'
 import { MoreNutrients } from './MoreNutrients'
 import { Rings } from './Rings'
@@ -44,9 +49,15 @@ export function JournalScreen({ date, onDateChange, onAdd, onIdeas, onSettings, 
   const [copyToSlot, setCopyToSlot] = useState<MealSlot>('breakfast')
   const [copyFrom, setCopyFrom] = useState<MealSlot | null>(null)
 
-  const targets = dayTargets(goals, day.training)
+  const targets = dayTargets(goals, day.training, day.kcalAdjust)
   const totals = sumNutrients((entries ?? []).map((e) => e.totals))
   const today = todayKey()
+  const recents = useRecents(60)
+  const pace = date === today ? proteinPace(targets.protein, totals.protein, recents?.list ?? []) : undefined
+
+  // Bilan de la semaine dernière : créé à la première ouverture de la semaine, affiché jusqu'à ce qu'on le ferme.
+  useEffect(() => { void ensureLastWeekReview() }, [])
+  const review = useLiveQuery(() => db.reviews.orderBy('week').last(), [])
   const rel = date === today ? "Aujourd'hui" : date === addDays(today, -1) ? 'Hier' : date === addDays(today, 1) ? 'Demain' : null
 
   const remove = async (ids: number[]) => {
@@ -95,7 +106,8 @@ export function JournalScreen({ date, onDateChange, onAdd, onIdeas, onSettings, 
       </header>
 
       <div className="space-y-3 px-4 pt-2">
-        <Rings totals={totals} targets={targets} />
+        {date === today && review && !review.dismissed && <ReviewCard review={review} />}
+        <Rings totals={totals} targets={targets} pace={pace} />
         <MoreNutrients
           bars={[
             { label: 'Fibres', value: totals.fiber, goal: targets.fiber, unit: 'g', color: 'var(--color-fiber)', kind: 'objectif' },
@@ -104,6 +116,7 @@ export function JournalScreen({ date, onDateChange, onAdd, onIdeas, onSettings, 
             { label: 'Graisses saturées', value: totals.satFat, goal: targets.satFat, unit: 'g', color: 'var(--color-fat)', kind: 'repère', max: true },
           ]}
         />
+        <WeekBudgetCard date={date} />
         <IdeasButton onClick={onIdeas} />
         <WaterCard day={day} goalMl={goals.waterMl} />
         <div className="pt-3">

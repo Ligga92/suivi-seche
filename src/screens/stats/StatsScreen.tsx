@@ -10,6 +10,8 @@ import { IconStats } from '../../components/icons'
 import { ScreenHeader } from '../../components/ScreenHeader'
 import { db } from '../../db/db'
 import { updateGoals, useSettings } from '../../db/settings'
+import { useReviews } from '../../lib/review'
+import { PastReviews } from '../review/ReviewCard'
 import type { DayKey } from '../../db/types'
 import { addDays, fromKey, todayKey } from '../../lib/date'
 import { fmt, fmt1 } from '../../lib/format'
@@ -40,6 +42,7 @@ const PERIODS: Array<{ value: Period; label: string }> = [
 
 /** Écran Tendances : moyennes, graphiques, régularité et dépense réelle. */
 export function StatsScreen({ onSettings }: { onSettings: () => void }) {
+  const reviews = useReviews()
   const { goals } = useSettings()
   const [period, setPeriod] = useState<Period>('7')
   const today = todayKey()
@@ -97,6 +100,11 @@ export function StatsScreen({ onSettings }: { onSettings: () => void }) {
             <SmallCharts data={computed.chart} weekly={weekly} goals={goals} />
             <Regularity reg={computed.reg} />
             <Tdee tdee={computed.tdee} goals={goals} />
+            {reviews && reviews.length > 0 && (
+              <ChartCard title="Bilans de la semaine">
+                <div className="-mx-4 -mb-4"><PastReviews reviews={reviews} /></div>
+              </ChartCard>
+            )}
             {weekly && <p className="px-2 text-center text-[12px] text-muted">Au-delà de 3 mois, chaque barre est la moyenne d'une semaine.</p>}
           </>
         )}

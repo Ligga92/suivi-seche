@@ -5,7 +5,15 @@ import type { DayTargets } from '../../lib/nutrition'
 interface Totals { kcal: number; protein: number; carbs: number; fat: number }
 
 /** Les 4 anneaux : un grand pour les calories, trois petits pour les macros. */
-export function Rings({ totals, targets }: { totals: Totals; targets: DayTargets }) {
+export interface Pace {
+  /** Protéines attendues à cette heure-ci. */
+  expected: number
+  /** Retard de plus de 30 g : idée simple tirée de mes aliments habituels. */
+  idea?: string
+  behind: number
+}
+
+export function Rings({ totals, targets, pace }: { totals: Totals; targets: DayTargets; pace?: Pace }) {
   const left = Math.round(targets.kcal - totals.kcal)
   const over = left < 0
   return (
@@ -23,10 +31,16 @@ export function Rings({ totals, targets }: { totals: Totals; targets: DayTargets
       </div>
 
       <div className="mt-5 grid grid-cols-3 gap-2">
-        <Macro label="Protéines" value={totals.protein} goal={targets.protein} color="var(--color-protein)" />
+        <Macro label="Protéines" value={totals.protein} goal={targets.protein} color="var(--color-protein)"
+          note={pace ? `repère : ~${fmt(pace.expected)} g à cette heure` : undefined} />
         <Macro label="Glucides" value={totals.carbs} goal={targets.carbs} color="var(--color-carbs)" />
         <Macro label="Lipides" value={totals.fat} goal={targets.fat} color="var(--color-fat)" />
       </div>
+      {pace?.idea && (
+        <p className="mt-3 rounded-xl bg-protein/12 px-3 py-2 text-[13px] leading-snug">
+          ~{fmt(pace.behind)} g de protéines de retard sur le rythme. Une idée simple : {pace.idea}.
+        </p>
+      )}
     </div>
   )
 }
@@ -40,7 +54,7 @@ function Stat({ label, value }: { label: string; value: string }) {
   )
 }
 
-function Macro({ label, value, goal, color }: { label: string; value: number; goal: number; color: string }) {
+function Macro({ label, value, goal, color, note }: { label: string; value: number; goal: number; color: string; note?: string }) {
   const left = Math.round(goal - value)
   return (
     <div className="flex flex-col items-center text-center">
@@ -52,6 +66,7 @@ function Macro({ label, value, goal, color }: { label: string; value: number; go
       <p className={`tabular text-[12px] ${left < 0 ? 'text-fat' : 'text-muted'}`}>
         {left < 0 ? `${fmt(-left)} g de trop` : `${fmt(left)} g restants`}
       </p>
+      {note && <p className="tabular mt-0.5 text-[11px] leading-tight text-protein">{note}</p>}
     </div>
   )
 }

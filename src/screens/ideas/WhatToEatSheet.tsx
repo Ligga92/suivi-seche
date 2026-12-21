@@ -75,7 +75,7 @@ export function WhatToEatSheet({ open, date, meal, onMealChange, onClose, onAdde
   }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Ce qu'il me reste pour la journée.
-  const targets = dayTargets(goals, day.training)
+  const targets = dayTargets(goals, day.training, day.kcalAdjust)
   const eaten = sumNutrients((entries ?? []).map((e) => e.totals))
   const remaining = {
     kcal: targets.kcal - eaten.kcal, protein: targets.protein - eaten.protein,

@@ -49,6 +49,8 @@ export interface Settings {
   aiPrimary?: AiProvider
   /** « Mon stock » pour « Que manger ? ». */
   stock?: { items: StockItem[]; updatedAt: number }
+  /** Proposition de lissage ignorée (semaine et surplus à ce moment-là). */
+  budgetIgnored?: { week: DayKey; net: number }
   lastBackupAt?: number
 }
 
@@ -170,6 +172,36 @@ export interface Day {
   steps?: number
   waterMl: number
   sleepHours?: number
+  /** Ajustement de l'objectif kcal du jour (négatif), pour lisser un surplus sur la semaine. */
+  kcalAdjust?: number
+}
+
+/** Chiffres d'un bilan de semaine (lundi → dimanche). */
+export interface ReviewStats {
+  weightAvg?: number
+  weightPrevAvg?: number
+  kcalAvg?: number
+  proteinAvg?: number
+  kcalTargetAvg: number
+  proteinTarget: number
+  logged: number
+  onTarget: number
+  sessions: number
+  stepsAvg?: number
+}
+
+/** Bilan d'une semaine, créé au début de la semaine suivante. */
+export interface WeekReview {
+  /** Lundi de la semaine résumée. */
+  week: DayKey
+  stats: ReviewStats
+  /** Les 3 phrases de l'IA. */
+  ai?: { worked: string; stuck: string; action: string }
+  /** Nouveaux objectifs proposés d'après la dépense réelle (TDEE adaptatif). */
+  suggestion?: { kcalRest: number; kcalTraining: number; tdee: number }
+  createdAt: number
+  /** Carte fermée dans le Journal. */
+  dismissed?: boolean
 }
 
 export interface Weight {

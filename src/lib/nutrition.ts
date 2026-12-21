@@ -44,9 +44,19 @@ export interface DayTargets {
   satFat: number
 }
 
-/** Objectifs d'un jour, selon qu'il s'agit d'un jour de séance ou de repos. */
-export function dayTargets(goals: Goals, training: boolean): DayTargets {
-  const kcal = training ? goals.kcalTraining : goals.kcalRest
+/** Plancher : jamais moins de 1 800 kcal par jour, même après un lissage de la semaine. */
+export const MIN_DAY_KCAL = 1800
+
+/** Objectif kcal de base d'un jour (sans lissage). */
+export const baseKcal = (goals: Goals, training: boolean) => (training ? goals.kcalTraining : goals.kcalRest)
+
+/**
+ * Objectifs d'un jour, selon qu'il s'agit d'un jour de séance ou de repos,
+ * avec l'éventuel ajustement de la semaine (jamais sous 1 800 kcal).
+ */
+export function dayTargets(goals: Goals, training: boolean, kcalAdjust = 0): DayTargets {
+  const base = baseKcal(goals, training)
+  const kcal = kcalAdjust ? Math.max(Math.min(base, MIN_DAY_KCAL), base + kcalAdjust) : base
   return {
     kcal,
     protein: goals.protein,
