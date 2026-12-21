@@ -53,6 +53,10 @@ export interface Settings {
   budgetIgnored?: { week: DayKey; net: number }
   /** Dernier import Apple Santé (pas et sommeil). */
   healthImportedAt?: number
+  /** Checklist du jour personnalisée (sinon celle par défaut). */
+  checklist?: ChecklistItem[]
+  /** Rappel photos et mensurations repoussé jusqu'à cette date. */
+  photoReminderSnooze?: DayKey
   lastBackupAt?: number
 }
 
@@ -132,6 +136,8 @@ export interface Entry {
   per100g: Nutrients
   /** Valeurs totales pour la quantité. */
   totals: Nutrients
+  /** Boisson alcoolisée (compte des verres dans Tendances). */
+  alcohol?: boolean
   createdAt: number
 }
 
@@ -176,6 +182,25 @@ export interface Day {
   sleepHours?: number
   /** Ajustement de l'objectif kcal du jour (négatif), pour lisser un surplus sur la semaine. */
   kcalAdjust?: number
+  /** Éléments de la checklist cochés à la main ce jour-là (ids). */
+  checks?: string[]
+}
+
+/** Écart planifié (soirée, resto, anniversaire) : objectif +kcal le jour J, un peu moins les jours d'avant. */
+export interface PlannedTreat {
+  id?: number
+  date: DayKey
+  label: string
+  kcal: number
+  /** Jour où l'écart a été annoncé : les jours d'avant celui-ci ne sont pas réduits. */
+  createdOn: DayKey
+}
+
+/** Élément de la checklist du jour. `auto` : coché tout seul quand l'objectif est atteint. */
+export interface ChecklistItem {
+  id: string
+  label: string
+  auto?: 'water' | 'steps' | 'weight'
 }
 
 /** Un repas du planning de la semaine (recette, ou collation protéinée ajoutée par l'app). */

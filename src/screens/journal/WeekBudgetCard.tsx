@@ -2,8 +2,14 @@ import { db } from '../../db/db'
 import { DEFAULT_SETTINGS, useSettings } from '../../db/settings'
 import type { DayKey } from '../../db/types'
 import { fmt } from '../../lib/format'
+import { todayKey } from '../../lib/date'
 import { showToast } from '../../lib/toast'
 import { applySmoothing, clearSmoothing, dayName, useWeekBudget } from '../../lib/week'
+import { useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { addDays, fromKey } from '../../lib/date'
+import { shortDate } from '../../lib/format'
+import { TreatSheet } from './TreatSheet'
 
 /**
  * Compteur de la semaine (lundi → dimanche) et, après un jour au-dessus de l'objectif,
@@ -12,6 +18,9 @@ import { applySmoothing, clearSmoothing, dayName, useWeekBudget } from '../../li
 export function WeekBudgetCard({ date }: { date: DayKey }) {
   const settings = useSettings()
   const w = useWeekBudget(date, settings.goals)
+  const [treatOpen, setTreatOpen] = useState(false)
+  const start = w?.start
+  const treats = useLiveQuery(() => (start ? db.treats.where('date').between(start, addDays(start, 6), true, true).sortBy('date') : []), [start])
   if (!w) return null
 
   const pct = w.budget > 0 ? Math.min(100, (w.consumed / w.budget) * 100) : 0
@@ -70,6 +79,19 @@ export function WeekBudgetCard({ date }: { date: DayKey }) {
           <button onClick={() => clearSmoothing(w)} className="pressable text-accent">Retirer</button>
         </p>
       )}
+
+      {treats?.map((t) => {
+        const cuts = w.days.filter((d) => d.date !== t.date && d.date >= t.createdOn && d.date >= todayKey())
+        const isToday = t.date === date
+        return (
+          <p key={t.id} className="mt-2 text-[13px] leading-snug">
+            🎉 <span className="font-medium">{t.label}</span> <span className="capitalize">{shortDate(fromKey(t.date))}</span> : +{fmt(t.kcal)} kcal
+            {isToday ? " aujourd'hui, profite !" : cuts.length ? <span className="text-muted">, marge gardée sur les autres jours de la semaine.</span> : '.'}
+          </p>
+        )
+      })}
+      <button onClick={() => setTreatOpen(true)} className="pressable mt-2 min-h-9 text-[14px] font-medium text-accent">+ Prévoir un écart</button>
+      <TreatSheet open={treatOpen} onClose={() => setTreatOpen(false)} />
     </div>
   )
 }

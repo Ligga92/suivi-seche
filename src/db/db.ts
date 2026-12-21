@@ -1,6 +1,6 @@
 import Dexie, { type EntityTable } from 'dexie'
 import type {
-  ChatMessage, Day, Entry, Food, Measurement, PlanMeal, PortionCacheRow, ProgressPhoto, Recipe, SavedMeal, Settings, WeekReview, Weight,
+  ChatMessage, Day, Entry, Food, Measurement, PlanMeal, PlannedTreat, PortionCacheRow, ProgressPhoto, Recipe, SavedMeal, Settings, WeekReview, Weight,
 } from './types'
 
 /**
@@ -21,6 +21,7 @@ export const db = new Dexie('suivi-seche') as Dexie & {
   portionCache: EntityTable<PortionCacheRow, 'code'>
   reviews: EntityTable<WeekReview, 'week'>
   plan: EntityTable<PlanMeal, 'id'>
+  treats: EntityTable<PlannedTreat, 'id'>
 }
 
 db.version(1).stores({
@@ -44,6 +45,9 @@ db.version(3).stores({ reviews: 'week' })
 
 // v4 : planning des repas de la semaine.
 db.version(4).stores({ plan: '++id, date' })
+
+// v5 : écarts planifiés.
+db.version(5).stores({ treats: '++id, date' })
 
 /**
  * Demande au navigateur de ne pas effacer nos données en cas de manque de place.

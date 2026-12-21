@@ -15,7 +15,7 @@ import { AddButton } from './WeightSection'
 const POSE_LABEL: Record<PhotoPose, string> = { face: 'Face', profil: 'Profil', dos: 'Dos' }
 
 /** Adresse temporaire d'une image stockée (libérée quand on n'en a plus besoin). */
-function useBlobUrl(blob: Blob | undefined): string | undefined {
+export function useBlobUrl(blob: Blob | undefined): string | undefined {
   const url = useMemo(() => (blob ? URL.createObjectURL(blob) : undefined), [blob])
   useEffect(() => () => { if (url) URL.revokeObjectURL(url) }, [url])
   return url
@@ -304,7 +304,7 @@ function Slider({ before, after }: { before: ProgressPhoto; after: ProgressPhoto
   )
 }
 
-function SideBySide({ before, after }: { before: ProgressPhoto; after: ProgressPhoto }) {
+export function SideBySide({ before, after }: { before: ProgressPhoto; after: ProgressPhoto }) {
   const b = useBlobUrl(before.blob)
   const a = useBlobUrl(after.blob)
   return (

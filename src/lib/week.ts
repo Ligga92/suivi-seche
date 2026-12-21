@@ -7,6 +7,7 @@ import { db } from '../db/db'
 import type { DayKey, Goals } from '../db/types'
 import { addDays, fromKey, todayKey } from './date'
 import { baseKcal, MIN_DAY_KCAL } from './nutrition'
+import { treatAdjustments } from './treats'
 
 /** Lundi de la semaine d'une date. */
 export function weekStart(date: DayKey): DayKey {
@@ -42,14 +43,15 @@ export interface WeekBudget {
 
 const SMOOTH_MIN = 100 // en dessous, on ne propose rien
 
-export function computeWeek(start: DayKey, goals: Goals, rows: { date: DayKey; training: boolean; kcalAdjust?: number }[], eatenBy: Map<DayKey, number>, today = todayKey()): WeekBudget {
+export function computeWeek(start: DayKey, goals: Goals, rows: { date: DayKey; training: boolean; kcalAdjust?: number }[], eatenBy: Map<DayKey, number>, today = todayKey(), treatAdj = new Map<DayKey, number>()): WeekBudget {
   const dayMap = new Map(rows.map((r) => [r.date, r]))
   const days: WeekDay[] = Array.from({ length: 7 }, (_, i) => {
     const date = addDays(start, i)
     const r = dayMap.get(date)
     return {
       date,
-      base: baseKcal(goals, r?.training ?? false),
+      // Objectif du jour, écarts planifiés compris (le jour J plus haut, les jours d'avant un peu plus bas).
+      base: baseKcal(goals, r?.training ?? false) + (treatAdj.get(date) ?? 0),
       adjust: r?.kcalAdjust ?? 0,
       eaten: eatenBy.get(date) ?? 0,
       logged: eatenBy.has(date),
@@ -77,16 +79,19 @@ export function useWeekBudget(date: DayKey, goals: Goals): WeekBudget | undefine
   const start = weekStart(date)
   const end = addDays(start, 6)
   const data = useLiveQuery(async () => {
-    const [entries, rows] = await Promise.all([
+    const [entries, rows, treats] = await Promise.all([
       db.entries.where('date').between(start, end, true, true).toArray(),
       db.days.where('date').between(start, end, true, true).toArray(),
+      db.treats.where('date').between(start, end, true, true).toArray(),
     ])
     const by = new Map<DayKey, number>()
     for (const e of entries) by.set(e.date, (by.get(e.date) ?? 0) + e.totals.kcal)
-    return { rows, by }
+    return { rows, by, treats }
   }, [start, end])
   if (!data) return undefined
-  return computeWeek(start, goals, data.rows, data.by)
+  const training = new Map(data.rows.map((r) => [r.date, r.training]))
+  const adj = treatAdjustments(data.treats, start, goals, (d) => training.get(d) ?? false)
+  return computeWeek(start, goals, data.rows, data.by, undefined, adj)
 }
 
 /** Applique le lissage : chaque jour restant baisse de `perDay` kcal, sans passer sous 1 800 kcal. */

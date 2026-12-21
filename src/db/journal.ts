@@ -3,16 +3,33 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './db'
 import type { Day, DayKey, Entry, MealSlot, Portion } from './types'
 import { scale } from '../lib/nutrition'
+import { addDays } from '../lib/date'
+import { treatAdjustments } from '../lib/treats'
+import { weekStart } from '../lib/week'
+import { DEFAULT_GOALS } from './settings'
 
 /** Entrées d'un jour, en direct. `undefined` pendant le chargement. */
 export function useEntries(date: DayKey): Entry[] | undefined {
   return useLiveQuery(() => db.entries.where('date').equals(date).sortBy('createdAt'), [date])
 }
 
-/** Données du jour (séance, eau, pas, sommeil), avec des valeurs par défaut. */
+/**
+ * Données du jour (séance, eau, pas, sommeil), avec des valeurs par défaut. `kcalAdjust` inclut aussi l'effet des écarts planifiés de la semaine
+ * (valeur calculée : ne pas réécrire cet objet tel quel dans la base).
+ */
 export function useDay(date: DayKey): Day {
-  const d = useLiveQuery(() => db.days.get(date), [date])
-  return { date, training: false, waterMl: 0, ...d }
+  const r = useLiveQuery(async () => {
+    const start = weekStart(date)
+    const [d, treats] = await Promise.all([db.days.get(date), db.treats.where('date').between(start, addDays(start, 6), true, true).toArray()])
+    if (!treats.length) return { d, treat: 0 }
+    const [rows, s] = await Promise.all([db.days.where('date').between(start, addDays(start, 6), true, true).toArray(), db.settings.get('app')])
+    const training = new Map(rows.map((x) => [x.date, x.training]))
+    const adj = treatAdjustments(treats, start, { ...DEFAULT_GOALS, ...s?.goals }, (k) => training.get(k) ?? false)
+    return { d, treat: adj.get(date) ?? 0 }
+  }, [date])
+  const day: Day = { date, training: false, waterMl: 0, ...r?.d }
+  if (r?.treat) day.kcalAdjust = (day.kcalAdjust ?? 0) + r.treat
+  return day
 }
 
 export async function patchDay(date: DayKey, patch: Partial<Omit<Day, 'date'>>): Promise<void> {

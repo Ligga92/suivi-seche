@@ -40,11 +40,12 @@ interface Props {
   onNewMeal: () => void
   onNewRecipe: () => void
   onResto: () => void
+  onAlcohol: () => void
   onPlanning: () => void
 }
 
 /** Panneau « Ajouter au … » ouvert par le bouton +. */
-export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, onScan, onAiPhoto, onLabel, onIdeas, onOpenFood, onOpenMeal, onNewMeal, onNewRecipe, onResto, onPlanning }: Props) {
+export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, onScan, onAiPhoto, onLabel, onIdeas, onOpenFood, onOpenMeal, onNewMeal, onNewRecipe, onResto, onPlanning, onAlcohol }: Props) {
   const [query, setQuery] = useState('')
   const [tab, setTab] = useState<ListTab>('recent')
   // Recherche instantanée : Mes aliments + CIQUAL + recettes (et les repas enregistrés, à part).
@@ -150,7 +151,10 @@ export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, 
               <Action Icon={IconBolt} label="Ajout rapide" color="var(--color-kcal)" onClick={onQuickAdd} />
             </div>
             <IdeasButton onClick={onIdeas} />
-            <WideAction emoji="🍽️" title="Carte de resto" sub="Tes 3 meilleurs choix sur la carte" onClick={onResto} />
+            <div className="grid grid-cols-2 gap-2.5">
+              <WideAction emoji="🍽️" title="Carte de resto" sub="3 meilleurs choix" onClick={onResto} />
+              <WideAction emoji="🍺" title="Alcool" sub="En un tap" onClick={onAlcohol} />
+            </div>
 
             <div className="mt-5 mb-3">
               <Chips value={tab} onChange={setTab} options={TABS} />

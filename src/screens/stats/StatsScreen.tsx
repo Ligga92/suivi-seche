@@ -12,12 +12,13 @@ import { db } from '../../db/db'
 import { updateGoals, useSettings } from '../../db/settings'
 import { useReviews } from '../../lib/review'
 import { PastReviews } from '../review/ReviewCard'
-import type { DayKey } from '../../db/types'
+import type { DayKey, Entry } from '../../db/types'
+import { weekStart } from '../../lib/week'
 import { addDays, fromKey, todayKey } from '../../lib/date'
 import { fmt, fmt1 } from '../../lib/format'
 import { dayTargets } from '../../lib/nutrition'
 import {
-  adaptiveTdee, averages, bucketWeeks, buildDays, ON_TARGET_KCAL, periodStart, regularity, TDEE_MIN_LOGGED, TDEE_WINDOW,
+  adaptiveTdee, averages, bucketWeeks, buildDays, daysBetween, ON_TARGET_KCAL, periodStart, regularity, TDEE_MIN_LOGGED, TDEE_WINDOW,
   type DayStat, type Period, type TdeeResult,
 } from '../../lib/stats'
 import { showToast } from '../../lib/toast'
@@ -99,6 +100,7 @@ export function StatsScreen({ onSettings }: { onSettings: () => void }) {
             <Macros data={computed.chart} weekly={weekly} />
             <SmallCharts data={computed.chart} weekly={weekly} goals={goals} />
             <Regularity reg={computed.reg} />
+            {data && <Alcohol entries={data.entries} start={start} />}
             <Tdee tdee={computed.tdee} goals={goals} />
             {reviews && reviews.length > 0 && (
               <ChartCard title="Bilans de la semaine">
@@ -110,6 +112,35 @@ export function StatsScreen({ onSettings }: { onSettings: () => void }) {
         )}
       </div>
     </>
+  )
+}
+
+/* ---------- Alcool ---------- */
+function Alcohol({ entries, start }: { entries: Entry[]; start: DayKey }) {
+  const drinks = entries.filter((e) => e.alcohol)
+  const week = weekStart(todayKey())
+  const sum = (l: Entry[]) => ({ glasses: l.reduce((s, e) => s + e.grams / 100, 0), kcal: l.reduce((s, e) => s + e.totals.kcal, 0) })
+  const w = sum(drinks.filter((e) => e.date >= week))
+  const p = sum(drinks.filter((e) => e.date >= start))
+  const weeks = Math.max(1, (daysBetween(start, todayKey()) + 1) / 7)
+  if (!p.glasses && !w.glasses) return null
+  const items = [
+    { label: 'Cette semaine', value: `${fmt(w.glasses)} verre${w.glasses > 1 ? 's' : ''}`, note: `${fmt(w.kcal)} kcal` },
+    { label: 'Sur la période', value: `${fmt(p.glasses)} verre${p.glasses > 1 ? 's' : ''}`, note: `${fmt(p.kcal)} kcal` },
+    { label: 'Par semaine', value: `${fmt(p.glasses / weeks)}`, note: `${fmt(p.kcal / weeks)} kcal en moyenne` },
+  ]
+  return (
+    <ChartCard title="Alcool">
+      <div className="grid grid-cols-3 gap-2">
+        {items.map((i) => (
+          <div key={i.label}>
+            <p className="text-[12px] text-muted">{i.label}</p>
+            <p className="mt-0.5 text-[20px] leading-tight font-semibold">{i.value}</p>
+            <p className="text-[11px] text-muted">{i.note}</p>
+          </div>
+        ))}
+      </div>
+    </ChartCard>
   )
 }
 

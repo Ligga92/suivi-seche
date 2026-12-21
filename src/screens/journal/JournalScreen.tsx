@@ -18,6 +18,8 @@ import { DayInfoCard, WaterCard } from './DayCards'
 import { IdeasButton } from '../add/AddSheet'
 import { WeekBudgetCard } from './WeekBudgetCard'
 import { PlannedToday } from '../plan/PlannedToday'
+import { ChecklistCard } from './ChecklistCard'
+import { PhotoReminderCard } from '../body/PhotoSeries'
 import { ReviewCard } from '../review/ReviewCard'
 import { ensureLastWeekReview } from '../../lib/review'
 import { useRecents } from '../../db/foods'
@@ -108,6 +110,7 @@ export function JournalScreen({ date, onDateChange, onAdd, onIdeas, onSettings, 
 
       <div className="space-y-3 px-4 pt-2">
         {date === today && review && !review.dismissed && <ReviewCard review={review} />}
+        {date === today && <PhotoReminderCard />}
         <Rings totals={totals} targets={targets} pace={pace} />
         <MoreNutrients
           bars={[
@@ -121,6 +124,7 @@ export function JournalScreen({ date, onDateChange, onAdd, onIdeas, onSettings, 
         <PlannedToday date={date} />
         <IdeasButton onClick={onIdeas} />
         <WaterCard day={day} goalMl={goals.waterMl} />
+        <ChecklistCard day={day} />
         <div className="pt-3">
           <DayInfoCard day={day} kcalRest={goals.kcalRest} kcalTraining={goals.kcalTraining} stepsGoal={goals.steps} />
         </div>
