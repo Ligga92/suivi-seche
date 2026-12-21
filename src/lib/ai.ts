@@ -372,8 +372,8 @@ export async function suggestMeals(ctx: IdeasContext, opts: AiOptions = {}): Pro
       'Chaque plat doit coller au mieux à ce qu’il lui reste pour la journée, sans dépasser les kcal restantes (pour une collation, vise une petite part). ' +
       'Quantités réalistes en grammes, poids tel que pesé (cru si cuisiné). ' + UNITS_RULE + ' ' +
       'Valeurs pour 100 g proches de la table Ciqual de l’Anses. Préparation en 3 à 5 étapes courtes, temps total en minutes. ' +
-      'Si le stock ne permet pas d’atteindre ses protéines restantes, explique-le en une phrase dans proteinNote et liste dans toBuy 1 à 4 aliments à ajouter ' +
-      '(ex. « Skyr nature », « Thon en conserve ») ; sinon proteinNote vide et toBuy vide. Tutoiement, français, noms de plats appétissants et courts.',
+      'Si le stock ne permet pas d’atteindre ses protéines restantes, explique-le en une phrase dans proteinNote et liste dans toBuy une liste de courses protéinées ciblée pour la semaine, 2 à 5 aliments avec la quantité ' +
+      '(ex. « Skyr nature : 7 pots de 150 g », « Blanc de poulet : 600 g », « Œufs : 12 », « Thon au naturel : 3 boîtes », « Whey : 1 kg ») ; sinon proteinNote vide et toBuy vide. Tutoiement, français, noms de plats appétissants et courts.',
     parts: [{ text }],
     schema: {
       type: 'object',
@@ -408,4 +408,70 @@ export async function suggestMeals(ctx: IdeasContext, opts: AiOptions = {}): Pro
     proteinNote: r.proteinNote?.trim() || undefined,
     toBuy: (r.toBuy ?? []).map((s) => s.trim()).filter(Boolean),
   }
+}
+
+/* ---------- Carte de resto ---------- */
+
+export interface MenuDish {
+  name: string
+  /** Section de la carte (Entrées, Plats…), si visible. */
+  section: string
+  kcal: number
+  protein: number
+  carbs: number
+  fat: number
+  /** Astuces pour alléger (« sauce à part », « sans frites »…). */
+  tips: string[]
+}
+export interface MenuAnalysis {
+  dishes: MenuDish[]
+  /** Indices (dans dishes) des 3 meilleurs choix, du meilleur au moins bon. */
+  best: number[]
+  /** Une phrase par meilleur choix : pourquoi il colle à ce qu'il reste. */
+  why: string[]
+}
+
+/** Photos d'une carte de resto → plats estimés et 3 meilleurs choix pour ce qu'il reste aujourd'hui. */
+export async function readMenu(photos: Blob[], ctx: { remaining: IdeasContext['remaining']; moment: string; training: boolean }, opts: AiOptions = {}): Promise<MenuAnalysis> {
+  const parts: Part[] = []
+  for (const p of photos) parts.push(await imagePart(p))
+  const r0 = (n: number) => Math.round(n)
+  parts.push({
+    text:
+      `Repas : ${ctx.moment}${ctx.training ? ' (jour de séance)' : ''}. Il me reste aujourd'hui : ${r0(ctx.remaining.kcal)} kcal, ` +
+      `${r0(ctx.remaining.protein)} g de protéines, ${r0(ctx.remaining.carbs)} g de glucides, ${r0(ctx.remaining.fat)} g de lipides.`,
+  })
+  const r = await ask<MenuAnalysis>({
+    system:
+      'Tu aides un homme en sèche (perte de gras en gardant le muscle) à choisir au restaurant. À partir des photos de la carte, ' +
+      'liste les plats principaux et les formules (pas les boissons ni les desserts sauf s’il n’y a rien d’autre), et estime pour chacun la portion ' +
+      'servie habituellement en restaurant en France : kcal, protéines, glucides, lipides (estimations réalistes, plutôt hautes : huile, beurre, sauces). ' +
+      'Donne 1 à 3 astuces concrètes par plat pour l’alléger (« sauce à part », « légumes au lieu des frites », « sans le pain »…). ' +
+      'Classe ensuite les 3 meilleurs choix pour ce qu’il lui reste : priorité aux protéines, puis aux calories (rester dans le reste si possible). ' +
+      'best = indices des plats dans la liste, why = une phrase courte par choix, en français, en le tutoyant. N’invente pas de plats absents de la carte.',
+    parts,
+    schema: {
+      type: 'object',
+      properties: {
+        dishes: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string' }, section: { type: 'string' },
+              kcal: { type: 'number' }, protein: { type: 'number' }, carbs: { type: 'number' }, fat: { type: 'number' },
+              tips: { type: 'array', items: { type: 'string' } },
+            },
+            required: ['name', 'section', 'kcal', 'protein', 'carbs', 'fat', 'tips'],
+          },
+        },
+        best: { type: 'array', items: { type: 'integer' } },
+        why: { type: 'array', items: { type: 'string' } },
+      },
+      required: ['dishes', 'best', 'why'],
+    },
+  }, opts)
+  const dishes = (r.dishes ?? []).filter((d) => d.name?.trim() && d.kcal > 0)
+  const best = (r.best ?? []).filter((i) => Number.isInteger(i) && i >= 0 && i < dishes.length).slice(0, 3)
+  return { dishes, best, why: (r.why ?? []).slice(0, best.length) }
 }

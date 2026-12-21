@@ -17,6 +17,7 @@ import { CalendarSheet, MultiDateSheet } from './CalendarSheet'
 import { DayInfoCard, WaterCard } from './DayCards'
 import { IdeasButton } from '../add/AddSheet'
 import { WeekBudgetCard } from './WeekBudgetCard'
+import { PlannedToday } from '../plan/PlannedToday'
 import { ReviewCard } from '../review/ReviewCard'
 import { ensureLastWeekReview } from '../../lib/review'
 import { useRecents } from '../../db/foods'
@@ -117,6 +118,7 @@ export function JournalScreen({ date, onDateChange, onAdd, onIdeas, onSettings, 
           ]}
         />
         <WeekBudgetCard date={date} />
+        <PlannedToday date={date} />
         <IdeasButton onClick={onIdeas} />
         <WaterCard day={day} goalMl={goals.waterMl} />
         <div className="pt-3">

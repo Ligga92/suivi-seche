@@ -11,7 +11,7 @@ const FORMAT = 'suivi-seche-backup'
 const VERSION = 1
 
 /** Tables exportées telles quelles (les photos sont traitées à part). */
-const TABLES = ['settings', 'foods', 'entries', 'meals', 'recipes', 'days', 'weights', 'measurements', 'chat', 'reviews'] as const
+const TABLES = ['settings', 'foods', 'entries', 'meals', 'recipes', 'days', 'weights', 'measurements', 'chat', 'reviews', 'plan'] as const
 type TableName = (typeof TABLES)[number] | 'photos'
 
 type StoredPhoto = Omit<ProgressPhoto, 'blob'> & { type: string; data: string }

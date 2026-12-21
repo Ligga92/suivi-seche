@@ -15,6 +15,7 @@ import { dayTargets, sumNutrients } from '../../lib/nutrition'
 import { quantityText } from '../../lib/portions'
 import { normalize } from '../../lib/search'
 import { showToast } from '../../lib/toast'
+import { copyText } from '../../lib/coach'
 import { AiBadge, AiErrorBox, Analyzing, FallbackNote, useAiRun } from '../ai/AiParts'
 import { MacroDots } from '../journal/EntryRow'
 
@@ -251,7 +252,7 @@ export function WhatToEatSheet({ open, date, meal, onMealChange, onClose, onAdde
   )
 }
 
-function Remaining({ remaining }: { remaining: { kcal: number; protein: number; carbs: number; fat: number } }) {
+export function Remaining({ remaining }: { remaining: { kcal: number; protein: number; carbs: number; fat: number } }) {
   return (
     <div className="rounded-2xl bg-card px-4 py-3">
       <p className="text-[13px] text-muted">Il te reste aujourd'hui</p>
@@ -266,7 +267,7 @@ function Remaining({ remaining }: { remaining: { kcal: number; protein: number; 
 }
 
 /** « Il te restera 80 kcal et 5 g de protéines » (ou un léger dépassement, dit simplement). */
-function fitText(after: { kcal: number; protein: number }): string {
+export function fitText(after: { kcal: number; protein: number }): string {
   const kcal = after.kcal >= 0 ? `il te restera ${fmt(after.kcal)} kcal` : `${fmt(-after.kcal)} kcal au-dessus de ton objectif`
   const prot = after.protein > 0 ? `${fmt(after.protein)} g de protéines à trouver` : 'protéines atteintes ✓'
   return `Ensuite : ${kcal}, ${prot}.`
@@ -328,10 +329,16 @@ function ProteinNote({ note, toBuy, onAdd }: { note: string; toBuy: string[]; on
       <p className="text-[15px] leading-snug">{note}</p>
       {toBuy.length > 0 && (
         <>
-          <p className="mt-2 text-[14px] text-muted">À ajouter : {toBuy.join(', ')}.</p>
-          <button onClick={() => onAdd(toBuy)} className="pressable mt-2 min-h-10 rounded-full bg-white/10 px-4 text-[14px] font-semibold text-protein">
-            Je les ai : ajouter au stock
-          </button>
+          <p className="mt-2 text-[13px] font-medium text-muted">Courses protéines pour la semaine</p>
+          <ul className="mt-1 list-disc pl-5 text-[14px]">{toBuy.map((t) => <li key={t}>{t}</li>)}</ul>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button onClick={() => copyText(toBuy.map((t) => `- ${t}`).join('\n')).then(() => showToast('Liste copiée'))} className="pressable min-h-10 rounded-full bg-white/10 px-4 text-[14px] font-semibold text-protein">
+              Copier la liste
+            </button>
+            <button onClick={() => onAdd(toBuy.map((t) => t.split(':')[0].trim()))} className="pressable min-h-10 rounded-full bg-white/10 px-4 text-[14px] font-semibold text-protein">
+              Je les ai : ajouter au stock
+            </button>
+          </div>
         </>
       )}
     </div>

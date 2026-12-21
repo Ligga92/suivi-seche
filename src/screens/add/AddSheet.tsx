@@ -39,10 +39,12 @@ interface Props {
   onOpenMeal: (m: SavedMeal) => void
   onNewMeal: () => void
   onNewRecipe: () => void
+  onResto: () => void
+  onPlanning: () => void
 }
 
 /** Panneau « Ajouter au … » ouvert par le bouton +. */
-export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, onScan, onAiPhoto, onLabel, onIdeas, onOpenFood, onOpenMeal, onNewMeal, onNewRecipe }: Props) {
+export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, onScan, onAiPhoto, onLabel, onIdeas, onOpenFood, onOpenMeal, onNewMeal, onNewRecipe, onResto, onPlanning }: Props) {
   const [query, setQuery] = useState('')
   const [tab, setTab] = useState<ListTab>('recent')
   // Recherche instantanée : Mes aliments + CIQUAL + recettes (et les repas enregistrés, à part).
@@ -148,6 +150,7 @@ export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, 
               <Action Icon={IconBolt} label="Ajout rapide" color="var(--color-kcal)" onClick={onQuickAdd} />
             </div>
             <IdeasButton onClick={onIdeas} />
+            <WideAction emoji="🍽️" title="Carte de resto" sub="Tes 3 meilleurs choix sur la carte" onClick={onResto} />
 
             <div className="mt-5 mb-3">
               <Chips value={tab} onChange={setTab} options={TABS} />
@@ -164,7 +167,7 @@ export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, 
               : <Empty text="Tes aliments perso (ajout rapide enregistré, produits scannés) apparaîtront ici." />)}
             {tab === 'meals' && (
               <>
-                <NewButton label="Nouveau repas" onClick={onNewMeal} />
+                <div className="mb-3"><NewButton label="Nouveau repas" onClick={onNewMeal} /></div>
                 {meals?.length
                   ? mealRows(meals)
                   : <Empty text="Enregistre un repas depuis le menu « … » d'une section du journal, ou crée-le ici." />}
@@ -172,7 +175,12 @@ export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, 
             )}
             {tab === 'recipes' && (
               <>
-                <NewButton label="Nouvelle recette" onClick={onNewRecipe} />
+                <div className="mb-3 grid grid-cols-2 gap-2">
+                  <NewButton label="Nouvelle recette" onClick={onNewRecipe} />
+                  <button onClick={onPlanning} className="pressable flex min-h-12 items-center justify-center gap-1.5 rounded-2xl bg-white/8 text-[16px] font-semibold text-accent">
+                    📅 Planning
+                  </button>
+                </div>
                 {recipes?.length
                   ? rows(recipes.map((r) => draftFromRecipe(r)))
                   : <Empty text="Colle le texte d'une recette ou prends-la en photo : l'IA calcule les valeurs par portion." />}
@@ -185,19 +193,24 @@ export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, 
   )
 }
 
-/** 5e action : « Que manger ? » (idées de plats avec ce que j'ai). */
-export const IdeasButton = ({ onClick }: { onClick: () => void }) => (
+/** Action pleine largeur (Que manger ?, Carte de resto…). */
+export const WideAction = ({ emoji, title, sub, onClick }: { emoji: string; title: string; sub: string; onClick: () => void }) => (
   <button onClick={onClick} className="pressable mt-2.5 flex min-h-[58px] w-full items-center gap-3 rounded-2xl bg-card px-3.5 text-left">
-    <span className="grid size-9 shrink-0 place-items-center rounded-full text-[19px]" style={{ background: 'color-mix(in srgb, var(--color-accent) 18%, transparent)' }}>🍳</span>
+    <span className="grid size-9 shrink-0 place-items-center rounded-full text-[19px]" style={{ background: 'color-mix(in srgb, var(--color-accent) 18%, transparent)' }}>{emoji}</span>
     <span className="text-[15px] leading-tight font-semibold">
-      Que manger ?
-      <span className="block text-[12px] font-normal text-muted">3 idées avec ce que tu as dans ton frigo</span>
+      {title}
+      <span className="block text-[12px] font-normal text-muted">{sub}</span>
     </span>
   </button>
 )
 
+/** 5e action : « Que manger ? » (idées de plats avec ce que j'ai). */
+export const IdeasButton = ({ onClick }: { onClick: () => void }) => (
+  <WideAction emoji="🍳" title="Que manger ?" sub="3 idées avec ce que tu as dans ton frigo" onClick={onClick} />
+)
+
 const NewButton = ({ label, onClick }: { label: string; onClick: () => void }) => (
-  <button onClick={onClick} className="pressable mb-3 flex min-h-12 w-full items-center justify-center gap-1.5 rounded-2xl bg-white/8 text-[16px] font-semibold text-accent">
+  <button onClick={onClick} className="pressable flex min-h-12 w-full items-center justify-center gap-1.5 rounded-2xl bg-white/8 text-[16px] font-semibold text-accent">
     <IconPlus width={18} height={18} strokeWidth={2.6} /> {label}
   </button>
 )

@@ -176,6 +176,23 @@ export interface Day {
   kcalAdjust?: number
 }
 
+/** Un repas du planning de la semaine (recette, ou collation protéinée ajoutée par l'app). */
+export interface PlanMeal {
+  id?: number
+  date: DayKey
+  meal: MealSlot
+  recipeId?: number
+  name: string
+  /** Nombre de portions (recette) ; 1 pour une collation. */
+  servings: number
+  /** Valeurs d'une portion. */
+  per: Nutrients
+  /** Contenu d'une collation (aliments). */
+  items?: SavedMealItem[]
+  /** Déjà ajouté au journal. */
+  addedAt?: number
+}
+
 /** Chiffres d'un bilan de semaine (lundi → dimanche). */
 export interface ReviewStats {
   weightAvg?: number

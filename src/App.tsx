@@ -21,6 +21,8 @@ import { MealEditorSheet, type MealDraft } from './screens/meals/MealEditorSheet
 import { MealSheet } from './screens/meals/MealSheet'
 import { RecipeEditorSheet } from './screens/meals/RecipeEditorSheet'
 import { WhatToEatSheet } from './screens/ideas/WhatToEatSheet'
+import { RestaurantSheet } from './screens/resto/RestaurantSheet'
+import { PlanningSheet } from './screens/plan/PlanningSheet'
 
 // Le scanner (et sa bibliothèque de lecture, ~500 Ko) n'est chargé qu'à la première ouverture.
 // Tendances et Corps (avec la bibliothèque de graphiques) : chargés à la première ouverture de l'onglet.
@@ -49,6 +51,8 @@ export default function App() {
   const [label, setLabel] = useState<{ open: boolean; barcode?: string }>({ open: false })
   const [ai, setAi] = useState<{ open: boolean; mode: AiMode }>({ open: false, mode: 'photo' })
   const [ideasOpen, setIdeasOpen] = useState(false)
+  const [restoOpen, setRestoOpen] = useState(false)
+  const [planOpen, setPlanOpen] = useState(false)
 
   // Repas enregistrés et recettes.
   const [mealSheet, setMealSheet] = useState<SavedMeal | null>(null)
@@ -129,6 +133,8 @@ export default function App() {
         onOpenMeal={setMealSheet}
         onNewMeal={() => setMealDraft({})}
         onNewRecipe={() => setRecipeEditor({ open: true })}
+        onResto={() => setRestoOpen(true)}
+        onPlanning={() => setPlanOpen(true)}
       />
       <QuickAddSheet
         open={quickOpen}
@@ -176,6 +182,17 @@ export default function App() {
         onAdded={showJournal}
         onSettings={openSettings}
       />
+
+      <RestaurantSheet
+        open={restoOpen}
+        date={date}
+        meal={meal}
+        onMealChange={setMeal}
+        onClose={() => setRestoOpen(false)}
+        onAdded={showJournal}
+        onSettings={openSettings}
+      />
+      <PlanningSheet open={planOpen} onClose={() => setPlanOpen(false)} />
 
       <WhatToEatSheet
         open={ideasOpen}
