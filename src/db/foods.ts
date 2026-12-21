@@ -1,7 +1,7 @@
 /** Aliments enregistrés (Mes aliments, favoris) et aliments récents. */
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './db'
-import type { Food } from './types'
+import type { Food, Usual } from './types'
 import { barcodeVariants } from '../lib/barcode'
 import { draftFromEntry, foodKey, type FoodDraft } from '../lib/foodDraft'
 
@@ -9,23 +9,24 @@ export interface Recent {
   key: string
   draft: FoodDraft
   /** Dernière quantité utilisée = portion habituelle. */
-  grams: number
+  usual: Usual
 }
 
 /**
  * Aliments récents, tirés des dernières entrées du journal (un seul exemplaire par aliment).
  * Renvoie aussi la portion habituelle de chaque aliment, utilisée partout ailleurs.
  */
-export function useRecents(limit = 40): { list: Recent[]; habitual: Map<string, number> } | undefined {
+export function useRecents(limit = 40): { list: Recent[]; habitual: Map<string, Usual> } | undefined {
   return useLiveQuery(async () => {
     const entries = await db.entries.orderBy('createdAt').reverse().limit(400).toArray()
-    const habitual = new Map<string, number>()
+    const habitual = new Map<string, Usual>()
     const list: Recent[] = []
     for (const e of entries) {
       const key = foodKey(e)
       if (habitual.has(key)) continue
-      habitual.set(key, e.grams)
-      if (list.length < limit) list.push({ key, draft: draftFromEntry(e), grams: e.grams })
+      const usual = { grams: e.grams, unit: e.unit }
+      habitual.set(key, usual)
+      if (list.length < limit) list.push({ key, draft: draftFromEntry(e), usual })
     }
     return { list, habitual }
   }, [limit])
@@ -57,7 +58,7 @@ export async function toggleFavorite(d: FoodDraft): Promise<void> {
   } else if (d.ciqualCode) {
     await db.foods.add({
       name: d.name, source: 'ciqual', ciqualCode: d.ciqualCode, per100g: d.per100g,
-      portions: d.portions, favorite: 1, useCount: 0,
+      portions: [], favorite: 1, useCount: 0,
     })
   }
 }

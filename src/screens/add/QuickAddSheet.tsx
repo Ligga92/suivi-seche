@@ -73,7 +73,7 @@ export function QuickAddSheet({ open, date, meal: initialMeal, product, onClose,
       if (saveFood) {
         foodId = (await db.foods.add({
           name: label, brand: product?.brand, barcode: product?.barcode, source: 'user', per100g,
-          portions: product ? [] : [{ label: 'Portion', grams }],
+          portions: product ? [] : [{ label: 'portion', plural: 'portions', grams }],
           defaultGrams: grams, favorite: 0, useCount: 0,
         })) as number
       }

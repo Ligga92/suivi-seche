@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { BottomSheet } from '../../components/BottomSheet'
 import { IconClose, IconSearch } from '../../components/icons'
+import type { Usual } from '../../db/types'
 import { draftFromFood, type FoodDraft } from '../../lib/foodDraft'
 import { foodKey } from '../../lib/foodDraft'
 import { useFoodSearch } from '../../lib/useFoodSearch'
@@ -11,13 +12,13 @@ export function FoodPickerSheet({ open, title, onClose, onPick, onManual }: {
   open: boolean
   title: string
   onClose: () => void
-  onPick: (d: FoodDraft, grams: number) => void
+  onPick: (d: FoodDraft, usual: Usual) => void
   /** « Saisir à la main » : crée une ligne vide (avec le texte cherché comme nom). */
   onManual?: (name: string) => void
 }) {
   const [query, setQuery] = useState('')
   useEffect(() => { if (open) setQuery('') }, [open])
-  const { results, habitual, recents, myFoods, ciqualReady } = useFoodSearch(query)
+  const { results, usual, withUsage, recents, myFoods, ciqualReady } = useFoodSearch(query)
 
   // Sans recherche : les récents (hors recettes), puis Mes aliments.
   const idle: FoodDraft[] = []
@@ -56,7 +57,7 @@ export function FoodPickerSheet({ open, title, onClose, onPick, onManual }: {
       {list.length > 0 ? (
         <FoodList>
           {list.map((d) => (
-            <FoodRow key={foodKey(d)} draft={d} grams={habitual(d)} onOpen={() => onPick(d, habitual(d))} onQuickAdd={() => onPick(d, habitual(d))} />
+            <FoodRow key={foodKey(d)} draft={d} usual={usual(d)} onOpen={() => onPick(withUsage(d), usual(d))} onQuickAdd={() => onPick(withUsage(d), usual(d))} />
           ))}
         </FoodList>
       ) : (

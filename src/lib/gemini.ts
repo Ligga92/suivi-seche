@@ -40,8 +40,10 @@ export interface CallOptions {
   preferLite?: boolean
   /** Échanges précédents d'une discussion (coach), du plus ancien au plus récent. */
   history?: Array<{ role: 'user' | 'model'; text: string }>
-  /** Créativité de la réponse (0,2 par défaut : réponses précises). */
+  /** Créativité de la réponse (0,2 par défaut : réponses précises). Ignoré par Claude. */
   temperature?: number
+  /** Claude uniquement : autorise la lecture d'une page web (outil web fetch). */
+  webFetch?: boolean
 }
 
 export interface GeminiResult<T> {

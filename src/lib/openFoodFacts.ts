@@ -3,7 +3,7 @@
  * L'API autorise les appels depuis le navigateur (CORS « * »). Limite ≈ 15 requêtes/min :
  * on ne l'appelle que sur un scan ou une saisie de code, jamais pendant la frappe.
  */
-import type { Food, Nutrients } from '../db/types'
+import type { Food, Nutrients, Portion } from '../db/types'
 
 const FIELDS = 'product_name,product_name_fr,brands,nutriments,serving_size,serving_quantity,image_front_small_url'
 
@@ -48,6 +48,22 @@ function per100g(nu: OffNutriments): Nutrients | null {
   }
 }
 
+/**
+ * Portion du produit à partir de « serving_size » : « 1 pot (125 g) » → unité « pot » de 125 g,
+ * « 2 biscuits (25 g) » → « biscuit » de 12,5 g, « 30 g » → « portion » de 30 g.
+ */
+export function servingPortion(size: string, grams: number): Portion {
+  const ml = /\bml\b|\bcl\b|\bl\b/i.test(size)
+  const m = size.match(/^\s*(\d+(?:[.,]\d+)?)?\s*([a-zA-ZÀ-ÿœ.' -]+?)\s*\(/)
+  const count = m?.[1] ? Number(m[1].replace(',', '.')) : 1
+  const word = m?.[2]?.trim().toLowerCase()
+  if (word && word.length >= 2 && !/^(portion|serving|g|ml)$/.test(word) && count > 0) {
+    const label = count > 1 ? word.replace(/s$/, '') : word
+    return { label, plural: label.endsWith('s') || label.endsWith('x') ? label : `${label}s`, grams: Math.round((grams / count) * 10) / 10, ml: ml || undefined }
+  }
+  return { label: 'portion', plural: 'portions', grams, ml: ml || undefined }
+}
+
 export async function fetchOpenFoodFacts(code: string): Promise<OffResult> {
   if (!navigator.onLine) throw new OffError('Pas de connexion internet : impossible d’interroger Open Food Facts.')
   let res: Response
@@ -71,6 +87,7 @@ export async function fetchOpenFoodFacts(code: string): Promise<OffResult> {
   if (!values) return { kind: 'noNutrition', name, brand }
 
   const serving = n(p.serving_quantity)
+  const portion = serving && serving > 0 ? servingPortion(String(p.serving_size ?? ''), Math.round(serving * 10) / 10) : undefined
   return {
     kind: 'found',
     food: {
@@ -79,8 +96,8 @@ export async function fetchOpenFoodFacts(code: string): Promise<OffResult> {
       barcode: code,
       source: 'off',
       per100g: values,
-      portions: serving && serving > 0 ? [{ label: 'Portion', grams: Math.round(serving * 10) / 10 }] : [],
-      defaultGrams: serving && serving > 0 ? serving : undefined,
+      portions: portion ? [portion] : [],
+      defaultGrams: portion?.grams,
       imageUrl: p.image_front_small_url || undefined,
       favorite: 0,
       useCount: 0,

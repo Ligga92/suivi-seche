@@ -22,7 +22,7 @@ export const itemsTotals = (items: SavedMealItem[]) => sumNutrients(items.map((i
 export const itemsFromEntries = (entries: Entry[]): SavedMealItem[] =>
   entries.map((e) => ({
     name: e.name, brand: e.brand, source: e.source, foodId: e.foodId, ciqualCode: e.ciqualCode,
-    recipeId: e.recipeId, grams: e.grams, portionOnly: e.portionOnly, per100g: e.per100g,
+    recipeId: e.recipeId, grams: e.grams, portionOnly: e.portionOnly, unit: e.unit, per100g: e.per100g,
   }))
 
 export async function saveMeal(m: { id?: number; name: string; items: SavedMealItem[] }): Promise<SavedMeal> {

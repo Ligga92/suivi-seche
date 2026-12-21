@@ -3,24 +3,25 @@ import { SourceBadge } from '../../components/SourceBadge'
 import { fmt } from '../../lib/format'
 import type { FoodDraft } from '../../lib/foodDraft'
 import { scale } from '../../lib/nutrition'
-import { quantityLabel } from '../journal/EntryRow'
+import type { Usual } from '../../db/types'
+import { quantityText } from '../../lib/portions'
 
 /** Ligne de résultat : tap = fiche aliment, « + » = ajout direct de la portion habituelle. */
-export function FoodRow({ draft, grams, onOpen, onQuickAdd }: {
+export function FoodRow({ draft, usual, onOpen, onQuickAdd }: {
   draft: FoodDraft
-  /** Portion habituelle (ajoutée par le « + »). */
-  grams: number
+  /** Portion proposée (ajoutée par le « + »). */
+  usual: Usual
   onOpen: () => void
   onQuickAdd: () => void
 }) {
-  const kcal = scale(draft.per100g, grams).kcal
+  const kcal = scale(draft.per100g, usual.grams).kcal
   return (
     <div className="flex min-h-[58px] items-center">
       <button onClick={onOpen} className="row-press flex min-w-0 flex-1 flex-col items-start px-4 py-2 text-left">
         <span className="w-full truncate text-[16px]">{draft.name}</span>
         <span className="mt-0.5 flex items-center gap-1.5 text-[13px] text-muted">
           {draft.brand && <span className="max-w-[40%] truncate">{draft.brand} ·</span>}
-          <span className="tabular">{quantityLabel({ grams, portionOnly: draft.portionOnly })} · {fmt(kcal)} kcal</span>
+          <span className="tabular">{quantityText({ ...usual, portionOnly: draft.portionOnly })} · {fmt(kcal)} kcal</span>
           <SourceBadge source={draft.source} />
         </span>
       </button>

@@ -6,11 +6,12 @@ import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
 import { FormField, parseNum, showNum } from '../../components/FormField'
 import { IconChevronDown, IconClose, IconMinus, IconPlus } from '../../components/icons'
 import { SourceBadge } from '../../components/SourceBadge'
-import type { FoodSource, Nutrients, SavedMealItem } from '../../db/types'
+import type { FoodSource, Nutrients, Portion, SavedMealItem, Usual } from '../../db/types'
 import type { FoodDraft } from '../../lib/foodDraft'
 import { fmt } from '../../lib/format'
 import { scale } from '../../lib/nutrition'
 import { MacroDots } from '../journal/EntryRow'
+import { unitWord } from '../../lib/portions'
 import { FoodPickerSheet } from './FoodPickerSheet'
 
 export interface ItemRow {
@@ -23,30 +24,35 @@ export interface ItemRow {
   recipeId?: number
   /** Quantité comptée en portions (1 portion = 100 g virtuels). */
   portionOnly?: boolean
-  /** Quantité saisie : en g, ou en portions si portionOnly. */
+  /** Unité naturelle de la quantité (« 2 œufs ») ; sinon grammes. */
+  unit?: Portion
+  /** Quantité saisie : en g, en unités (unit) ou en portions si portionOnly. */
   qtyText: string
   per100g: Nutrients
   /** Ligne tout juste créée à la main : on l'ouvre pour saisir ses valeurs. */
   fresh?: boolean
+  /** Unité quittée (passage en grammes), pour pouvoir y revenir. */
+  lastUnit?: Portion
 }
 
 let nextId = 1
 
 /** Quantité en g (virtuels pour les portions). */
-export const rowGrams = (r: ItemRow) => (parseNum(r.qtyText) ?? 0) * (r.portionOnly ? 100 : 1)
+const unitOf = (r: Pick<ItemRow, 'portionOnly' | 'unit'>) => (r.portionOnly ? 100 : r.unit && !r.portionOnly ? r.unit.grams : 1)
+export const rowGrams = (r: ItemRow) => Math.round((parseNum(r.qtyText) ?? 0) * unitOf(r) * 10) / 10
 
 export const rowFromItem = (i: SavedMealItem): ItemRow => ({
   id: nextId++, name: i.name, brand: i.brand, source: i.source, foodId: i.foodId, ciqualCode: i.ciqualCode,
-  recipeId: i.recipeId, portionOnly: i.portionOnly, per100g: i.per100g,
-  qtyText: showNum(i.portionOnly ? i.grams / 100 : Math.round(i.grams)),
+  recipeId: i.recipeId, portionOnly: i.portionOnly, per100g: i.per100g, unit: i.portionOnly ? undefined : i.unit,
+  qtyText: showNum(i.portionOnly ? i.grams / 100 : i.unit ? Math.round((i.grams / i.unit.grams) * 100) / 100 : Math.round(i.grams)),
 })
 
-export const rowFromDraft = (d: FoodDraft, grams: number): ItemRow =>
-  rowFromItem({ ...d, grams })
+export const rowFromDraft = (d: FoodDraft, u: Usual): ItemRow =>
+  rowFromItem({ ...d, grams: u.grams, unit: u.unit })
 
 export const itemFromRow = (r: ItemRow): SavedMealItem => ({
   name: r.name.trim(), brand: r.brand, source: r.source, foodId: r.foodId, ciqualCode: r.ciqualCode,
-  recipeId: r.recipeId, portionOnly: r.portionOnly, grams: rowGrams(r), per100g: r.per100g,
+  recipeId: r.recipeId, portionOnly: r.portionOnly, unit: r.portionOnly ? undefined : r.unit, grams: rowGrams(r), per100g: r.per100g,
 })
 
 /** Lignes complètes (nom et quantité). */
@@ -64,13 +70,14 @@ const blankRow = (name = ''): ItemRow => ({
 export function useRowPicker(setRows: Dispatch<SetStateAction<ItemRow[]>>) {
   // undefined = fermé ; null = nouvelle ligne ; nombre = ligne à remplacer.
   const [target, setTarget] = useState<number | null | undefined>(undefined)
-  const pick = (d: FoodDraft, grams: number) => {
+  const pick = (d: FoodDraft, u: Usual) => {
     setRows((rs) => {
-      if (target == null) return [...rs, rowFromDraft(d, grams)]
+      if (target == null) return [...rs, rowFromDraft(d, u)]
       return rs.map((r) => {
         if (r.id !== target) return r
+        // Remplacement : on garde la quantité (et son unité) de la ligne d'origine.
         const keep = !r.portionOnly && !d.portionOnly && rowGrams(r) > 0
-        return { ...rowFromDraft(d, keep ? rowGrams(r) : grams), id: r.id }
+        return { ...rowFromDraft(d, keep ? { grams: rowGrams(r), unit: r.unit } : u), id: r.id }
       })
     })
     setTarget(undefined)
@@ -112,8 +119,15 @@ export function ItemsEditor({ rows, onChange, onPick }: {
   const update = (id: number, patch: Partial<ItemRow>) => onChange(rows.map((r) => (r.id === id ? { ...r, ...patch } : r)))
   const bump = (r: ItemRow, dir: 1 | -1) => {
     const q = parseNum(r.qtyText) ?? 0
-    const next = r.portionOnly ? Math.max(0, Math.round(q * 2) / 2 + dir * 0.5) : Math.max(0, Math.round(q / 10) * 10 + dir * 10)
+    const next = r.portionOnly || r.unit ? Math.max(0, Math.round(q * 2) / 2 + dir * 0.5) : Math.max(0, Math.round(q / 10) * 10 + dir * 10)
     update(r.id, { qtyText: showNum(next) })
+  }
+  /** Touche sur l'unité : passe de « 2 œufs » à « 120 g » (et inversement si une unité est connue). */
+  const toggleUnit = (r: ItemRow, unit?: Portion) => {
+    if (r.portionOnly) return
+    const g = rowGrams(r)
+    if (r.unit) update(r.id, { unit: undefined, lastUnit: r.unit, qtyText: showNum(Math.round(g)) })
+    else if (unit) update(r.id, { unit, qtyText: showNum(Math.round((g / unit.grams) * 100) / 100) })
   }
 
   return (
@@ -148,10 +162,16 @@ export function ItemsEditor({ rows, onChange, onPick }: {
                       onChange={(e) => update(r.id, { qtyText: e.target.value.replace(/[^\d.,]/g, '') })}
                       onFocus={(e) => e.currentTarget.select()}
                       inputMode="decimal"
-                      aria-label={r.portionOnly ? 'Nombre de portions' : 'Quantité en grammes'}
+                      aria-label={r.portionOnly ? 'Nombre de portions' : r.unit ? `Nombre de ${r.unit.plural ?? r.unit.label}` : 'Quantité en grammes'}
                       className="tabular w-11 bg-transparent text-center font-semibold outline-none"
                     />
-                    <span className="-ml-1 pr-0.5 text-[13px] text-muted">{r.portionOnly ? 'p.' : 'g'}</span>
+                    <button
+                      onClick={() => toggleUnit(r, r.lastUnit)}
+                      className="-ml-1 max-w-[68px] truncate pr-0.5 text-[13px] text-muted"
+                      aria-label={r.unit ? 'Passer en grammes' : 'Changer d’unité'}
+                    >
+                      {r.portionOnly ? 'p.' : r.unit ? unitWord(r.unit, parseNum(r.qtyText) ?? 0) : 'g'}
+                    </button>
                     <button onClick={() => bump(r, 1)} aria-label="Plus" className="pressable grid size-9 place-items-center">
                       <IconPlus width={16} height={16} strokeWidth={2.4} />
                     </button>

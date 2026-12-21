@@ -1,8 +1,10 @@
 /** Les tâches confiées à l'IA (Claude ou Gemini) : étiquette, assiette en photo, repas décrit en texte, recette. */
-import type { Nutrients } from '../db/types'
+import type { Nutrients, Portion, StockItem } from '../db/types'
 import { blobToBase64, compressImage } from './image'
 import type { CallOptions, Part } from './gemini'
 import { askAi } from './llm'
+import { AiError } from './aiError'
+import { askClaudeFull, CLAUDE_MODEL } from './claude'
 
 /** Options communes : avancement affiché à l'écran, modèle léger d'emblée, modèle qui a répondu. */
 export interface AiOptions extends Pick<CallOptions, 'onStatus' | 'preferLite'> {
@@ -117,46 +119,77 @@ export interface MealItem {
   name: string
   /** Quantité estimée, en g. */
   grams: number
+  /** Unité naturelle dans laquelle la quantité a été donnée (« 2 œufs »). */
+  unit?: Portion
   /** Valeurs pour 100 g (pour recalculer quand on change la quantité). */
   per100g: Nutrients
 }
 
-const MEAL_SCHEMA = {
+/** Unité naturelle (« œuf » de 60 g, « tasse » de 150 ml…). */
+const UNIT_SCHEMA = {
+  type: 'object',
+  description: 'Unité naturelle : nom au singulier sans le nombre (« œuf », « tasse », « tranche », « c. à soupe »), pluriel, poids d’une unité en g (ml pour un liquide), liquide ou non',
+  properties: {
+    label: { type: 'string' },
+    plural: { type: 'string' },
+    grams: { type: 'number' },
+    ml: { type: 'boolean' },
+  },
+  required: ['label', 'plural', 'grams', 'ml'],
+}
+type RawUnit = { label: string; plural?: string; grams: number; ml?: boolean }
+const cleanUnit = (u?: RawUnit | null): Portion | undefined =>
+  u && u.label?.trim() && u.grams > 0
+    ? { label: u.label.trim(), plural: u.plural?.trim() || undefined, grams: Math.round(u.grams * 10) / 10, ml: u.ml || undefined }
+    : undefined
+
+const ITEM_SCHEMA = {
   type: 'object',
   properties: {
-    items: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          name: { type: 'string', description: 'Nom de l’aliment en français, précis (ex. « Riz basmati cuit »)' },
-          grams: { type: 'number', description: 'Quantité estimée en grammes (poids cuit si cuit)' },
-          per100g: {
-            type: 'object',
-            description: 'Valeurs nutritionnelles pour 100 g de cet aliment tel que consommé',
-            properties: NUTRIENT_PROPS,
-            required: NUTRIENTS_REQUIRED,
-          },
-        },
-        required: ['name', 'grams', 'per100g'],
-      },
+    name: { type: 'string', description: 'Nom de l’aliment en français, précis (ex. « Riz basmati cuit »)' },
+    grams: { type: 'number', description: 'Quantité totale en grammes (poids cuit si cuit, ml pour un liquide)' },
+    count: { type: 'number', description: 'Nombre d’unités si la quantité se compte en unités naturelles (2 œufs, 1 café, 3 tranches) ; omettre sinon' },
+    unit: UNIT_SCHEMA,
+    per100g: {
+      type: 'object',
+      description: 'Valeurs nutritionnelles pour 100 g de cet aliment tel que consommé',
+      properties: NUTRIENT_PROPS,
+      required: NUTRIENTS_REQUIRED,
     },
   },
+  required: ['name', 'grams', 'per100g'],
+}
+
+const MEAL_SCHEMA = {
+  type: 'object',
+  properties: { items: { type: 'array', items: ITEM_SCHEMA } },
   required: ['items'],
 }
 
+/** Consigne commune : garder les unités de l'utilisateur. */
+const UNITS_RULE =
+  'Quand la quantité se compte en unités naturelles (« 2 œufs », « un café », « 3 tranches de jambon », « 1 c. à soupe d’huile »), ' +
+  'renseigne count (le nombre d’unités) et unit (poids réaliste d’une unité), et grams = count × poids d’une unité : 2 œufs = 2 × 1 œuf de 60 g, jamais 200 g. ' +
+  'Sinon, omets count et unit.'
+
 const MEAL_SYSTEM =
   'Tu es un diététicien qui estime le contenu d’un repas. Décompose-le en aliments distincts ' +
-  '(féculent, protéine, légumes, sauce, matière grasse de cuisson…). Pour chacun, estime la quantité en grammes ' +
+  '(féculent, protéine, légumes, sauce, matière grasse de cuisson…). Pour chacun, estime la quantité ' +
   '(poids tel que mangé) et donne des valeurs pour 100 g réalistes, proches de la table Ciqual de l’Anses. ' +
-  'Tiens compte des précisions de l’utilisateur (quantités, cuisson, huile). Noms en français.'
+  'Tiens compte des précisions de l’utilisateur (quantités, cuisson, huile). Noms en français. ' + UNITS_RULE
 
-type RawMeal = { items: Array<{ name: string; grams: number; per100g: RawNutrients }> }
+type RawItem = { name: string; grams: number; count?: number | null; unit?: RawUnit | null; per100g: RawNutrients }
+type RawMeal = { items: RawItem[] }
 
-const toItems = (r: RawMeal): MealItem[] =>
-  (r.items ?? [])
-    .filter((i) => i.name?.trim())
-    .map((i) => ({ name: i.name.trim(), grams: Math.max(1, Math.round(i.grams || 100)), per100g: cleanNutrients(i.per100g) }))
+function toItem(i: RawItem): MealItem {
+  const unit = cleanUnit(i.unit)
+  const count = i.count && i.count > 0 ? i.count : undefined
+  // Avec une unité, le poids vient du nombre d'unités (garde « 2 œufs » exact).
+  const grams = unit && count ? unit.grams * count : i.grams || 100
+  return { name: i.name.trim(), grams: Math.max(1, Math.round(grams * 10) / 10), unit: count ? unit : undefined, per100g: cleanNutrients(i.per100g) }
+}
+
+const toItems = (r: RawMeal): MealItem[] => (r.items ?? []).filter((i) => i.name?.trim()).map(toItem)
 
 export async function analyzePlate(photo: Blob, note: string, opts: AiOptions = {}): Promise<MealItem[]> {
   const text = note.trim()
@@ -198,7 +231,7 @@ const RECIPE_SYSTEM =
   'Convertis les unités (cuillère à soupe, verre, pièce, ml…) en grammes de façon réaliste ' +
   '(ex. 1 œuf ≈ 55 g, 1 c. à soupe d’huile ≈ 12 g, 100 ml de lait ≈ 103 g). ' +
   'Donne pour chaque ingrédient les valeurs pour 100 g tel qu’il est utilisé (cru si cru), proches de la table Ciqual de l’Anses. ' +
-  'Ignore les ingrédients sans apport (sel, poivre, eau, épices en très petite quantité). Noms en français.'
+  'Ignore les ingrédients sans apport (sel, poivre, eau, épices en très petite quantité). Noms en français. ' + UNITS_RULE
 
 export async function analyzeRecipe(input: { text?: string; photo?: Blob }, opts: AiOptions = {}): Promise<RecipeResult> {
   const parts: Part[] = input.photo
@@ -210,5 +243,169 @@ export async function analyzeRecipe(input: { text?: string; photo?: Blob }, opts
     name: r.name?.trim() || undefined,
     servings: r.servings && r.servings > 0 ? Math.round(r.servings * 2) / 2 : undefined,
     items: toItems(r),
+  }
+}
+
+/* ---------- 5. Recette depuis un lien (Jow…) : lecture de la page par Claude (outil web fetch) ---------- */
+
+export async function analyzeRecipeUrl(url: string, opts: AiOptions = {}): Promise<RecipeResult> {
+  type Raw = RawMeal & { name?: string | null; servings?: number | null; found: boolean }
+  const schema = { ...RECIPE_SCHEMA, properties: { found: { type: 'boolean', description: 'Faux si la page ne contient pas de recette lisible' }, ...RECIPE_SCHEMA.properties }, required: ['found', 'items'] }
+  const r = await askClaudeFull<Raw>({
+    system: RECIPE_SYSTEM + ' Lis la page avec l’outil web_fetch. Le nombre de portions est le nombre de couverts (ou personnes) pour lequel les quantités sont données.',
+    parts: [{ text: `Récupère la recette à cette adresse : ${url}\nDonne son nom, le nombre de couverts et tous les ingrédients avec leurs quantités.` }],
+    schema,
+    webFetch: true,
+    onStatus: opts.onStatus,
+  })
+  opts.onModel?.(r.model, false)
+  if (!r.data.found || !r.data.items?.length)
+    throw new AiError('other', 'Impossible de lire la recette sur cette page. Colle plutôt le texte de la recette.', `${CLAUDE_MODEL} · page sans recette lisible`)
+  return {
+    name: r.data.name?.trim() || undefined,
+    servings: r.data.servings && r.data.servings > 0 ? Math.round(r.data.servings * 2) / 2 : undefined,
+    items: toItems(r.data),
+  }
+}
+
+/* ---------- 6. Portions types des aliments CIQUAL (en lot) ---------- */
+
+export async function estimatePortions(foods: Array<{ code: string; name: string }>): Promise<Array<{ code: string; portions: Portion[] }>> {
+  type Raw = { foods: Array<{ code: string; units: RawUnit[] }> }
+  const r = await ask<Raw>({
+    system:
+      'Tu donnes les unités naturelles dans lesquelles on mange réellement chaque aliment en France, pour un adulte. ' +
+      'Pour chaque aliment, 1 à 3 unités, la plus courante en premier : nom au singulier sans le nombre (« tasse », « œuf », « tranche », « pot », ' +
+      '« c. à soupe », « dragée », « assiette », « portion »…), pluriel, poids réaliste d’une unité en g (en ml pour un liquide, ml = vrai). ' +
+      'Exemples : café → tasse 150 ml, expresso 40 ml ; œuf → œuf 60 g ; banane → banane 120 g ; jambon → tranche 40 g ; yaourt → pot 125 g ; ' +
+      'skyr → pot 150 g ; huile → c. à soupe 10 g ; chewing-gum → dragée 1,5 g ; pâtes cuites → assiette 200 g. N’utilise jamais « 100 g » comme unité. ' +
+      'Garde le code de chaque aliment tel quel.',
+    parts: [{ text: foods.map((f) => `${f.code} : ${f.name}`).join('\n') }],
+    schema: {
+      type: 'object',
+      properties: {
+        foods: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: { code: { type: 'string' }, units: { type: 'array', items: UNIT_SCHEMA } },
+            required: ['code', 'units'],
+          },
+        },
+      },
+      required: ['foods'],
+    },
+  }, {})
+  const codes = new Set(foods.map((f) => f.code))
+  return (r.foods ?? [])
+    .filter((f) => codes.has(f.code))
+    .map((f) => ({ code: f.code, portions: (f.units ?? []).map(cleanUnit).filter((u): u is Portion => !!u).slice(0, 3) }))
+}
+
+/* ---------- 7. « Que manger ? » : stock, puis propositions ---------- */
+
+export async function readStock(input: { photos: Blob[]; text: string }, opts: AiOptions = {}): Promise<StockItem[]> {
+  const parts: Part[] = []
+  for (const p of input.photos) parts.push(await imagePart(p))
+  parts.push({
+    text: input.text.trim()
+      ? `Voici aussi ma liste (courses, commande ou saisie rapide) :\n${input.text.trim()}`
+      : 'Liste les aliments visibles sur ces photos.',
+  })
+  const r = await ask<{ items: Array<{ name: string; qty: string }> }>({
+    system:
+      'Tu dresses l’inventaire alimentaire de l’utilisateur à partir de photos de son frigo ou de ses placards, et/ou d’une liste ' +
+      '(commande de supermarché copiée d’un mail, liste de courses, saisie rapide). Donne chaque aliment une seule fois, avec un nom court et générique ' +
+      'en français (« Blanc de poulet », « Riz basmati », « Skyr nature », « Courgettes ») et la quantité si elle est connue (« 500 g », « 6 », « 1 paquet », sinon chaîne vide). ' +
+      'Ignore les produits non alimentaires (lessive, papier…), les prix et les frais de livraison. N’invente rien.',
+    parts,
+    schema: {
+      type: 'object',
+      properties: {
+        items: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, qty: { type: 'string' } }, required: ['name', 'qty'] } },
+      },
+      required: ['items'],
+    },
+  }, opts)
+  return (r.items ?? []).filter((i) => i.name?.trim()).map((i) => ({ name: i.name.trim(), qty: i.qty?.trim() || undefined }))
+}
+
+export interface MealIdea {
+  name: string
+  minutes: number
+  ingredients: MealItem[]
+  steps: string[]
+}
+
+export interface MealIdeas {
+  ideas: MealIdea[]
+  /** Si le stock ne permet pas d'atteindre les protéines : explication, sinon vide. */
+  proteinNote?: string
+  /** Aliments à ajouter au stock pour y arriver. */
+  toBuy: string[]
+}
+
+export interface IdeasContext {
+  stock: StockItem[]
+  /** Moment : « Déjeuner », « Dîner »… */
+  moment: string
+  training: boolean
+  remaining: { kcal: number; protein: number; carbs: number; fat: number }
+  habits: string[]
+}
+
+export async function suggestMeals(ctx: IdeasContext, opts: AiOptions = {}): Promise<MealIdeas> {
+  const r0 = (n: number) => Math.round(n)
+  const text = [
+    `Moment : ${ctx.moment}. ${ctx.training ? 'Jour de séance de musculation.' : 'Jour de repos.'}`,
+    `Il me reste pour la journée : ${r0(ctx.remaining.kcal)} kcal, ${r0(ctx.remaining.protein)} g de protéines, ${r0(ctx.remaining.carbs)} g de glucides, ${r0(ctx.remaining.fat)} g de lipides.`,
+    `Mon stock : ${ctx.stock.map((s) => (s.qty ? `${s.name} (${s.qty})` : s.name)).join(', ')}.`,
+    ctx.habits.length ? `Ce que je mange souvent : ${ctx.habits.join(', ')}.` : '',
+    'Propose 3 plats pour ce repas.',
+  ].filter(Boolean).join('\n')
+  type Raw = { ideas: Array<{ name: string; minutes: number; ingredients: RawItem[]; steps: string[] }>; proteinNote: string; toBuy: string[] }
+  const r = await ask<Raw>({
+    system:
+      'Tu es le coach nutrition d’un homme en sèche (perte de gras en gardant le muscle). Tu proposes exactement 3 plats pour le repas indiqué, ' +
+      'faits uniquement avec les aliments de son stock, plus les basiques (sel, poivre, épices, herbes, huile, vinaigre, moutarde). ' +
+      'Priorité aux protéines, puis assez de volume (légumes, féculents en quantité raisonnable) pour la satiété. ' +
+      'Chaque plat doit coller au mieux à ce qu’il lui reste pour la journée, sans dépasser les kcal restantes (pour une collation, vise une petite part). ' +
+      'Quantités réalistes en grammes, poids tel que pesé (cru si cuisiné). ' + UNITS_RULE + ' ' +
+      'Valeurs pour 100 g proches de la table Ciqual de l’Anses. Préparation en 3 à 5 étapes courtes, temps total en minutes. ' +
+      'Si le stock ne permet pas d’atteindre ses protéines restantes, explique-le en une phrase dans proteinNote et liste dans toBuy 1 à 4 aliments à ajouter ' +
+      '(ex. « Skyr nature », « Thon en conserve ») ; sinon proteinNote vide et toBuy vide. Tutoiement, français, noms de plats appétissants et courts.',
+    parts: [{ text }],
+    schema: {
+      type: 'object',
+      properties: {
+        ideas: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              minutes: { type: 'number', description: 'Temps total de préparation en minutes' },
+              ingredients: { type: 'array', items: ITEM_SCHEMA },
+              steps: { type: 'array', items: { type: 'string' } },
+            },
+            required: ['name', 'minutes', 'ingredients', 'steps'],
+          },
+        },
+        proteinNote: { type: 'string' },
+        toBuy: { type: 'array', items: { type: 'string' } },
+      },
+      required: ['ideas', 'proteinNote', 'toBuy'],
+    },
+    temperature: 0.7,
+  }, opts)
+  return {
+    ideas: (r.ideas ?? []).slice(0, 3).map((i) => ({
+      name: i.name.trim(),
+      minutes: Math.max(1, Math.round(i.minutes || 15)),
+      ingredients: (i.ingredients ?? []).filter((x) => x.name?.trim()).map(toItem),
+      steps: (i.steps ?? []).map((s) => s.trim()).filter(Boolean),
+    })),
+    proteinNote: r.proteinNote?.trim() || undefined,
+    toBuy: (r.toBuy ?? []).map((s) => s.trim()).filter(Boolean),
   }
 }

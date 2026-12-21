@@ -1,7 +1,7 @@
 /** Lecture et écriture du journal (entrées et données du jour). */
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './db'
-import type { Day, DayKey, Entry, MealSlot } from './types'
+import type { Day, DayKey, Entry, MealSlot, Portion } from './types'
 import { scale } from '../lib/nutrition'
 
 /** Entrées d'un jour, en direct. `undefined` pendant le chargement. */
@@ -39,12 +39,19 @@ export async function addEntry(e: NewEntry): Promise<number> {
   })
 }
 
-/** Modifie quantité et/ou moment. Les valeurs pour 100 g restent celles figées à l'ajout. */
-export async function updateEntry(id: number, patch: { grams?: number; meal?: MealSlot }): Promise<void> {
+/**
+ * Modifie quantité, unité et/ou moment. Les valeurs pour 100 g restent celles figées à l'ajout.
+ * `unit: null` repasse la quantité en grammes.
+ */
+export async function updateEntry(id: number, patch: { grams?: number; meal?: MealSlot; unit?: Portion | null }): Promise<void> {
   const e = await db.entries.get(id)
   if (!e) return
   const grams = patch.grams ?? e.grams
-  await db.entries.update(id, { ...patch, grams, totals: scale(e.per100g, grams) })
+  const { unit, ...rest } = patch
+  await db.entries.update(id, {
+    ...rest, grams, totals: scale(e.per100g, grams),
+    ...(unit !== undefined ? { unit: unit ?? undefined } : {}),
+  })
 }
 
 export async function deleteEntries(ids: number[]): Promise<Entry[]> {

@@ -47,12 +47,43 @@ export interface Settings {
   claudeApiKey?: string
   /** IA utilisée en premier (l'autre sert de secours). Claude par défaut. */
   aiPrimary?: AiProvider
+  /** « Mon stock » pour « Que manger ? ». */
+  stock?: { items: StockItem[]; updatedAt: number }
   lastBackupAt?: number
 }
 
+/**
+ * Unité naturelle d'un aliment : « tasse » (150 ml), « œuf » (60 g), « pot » (125 g)…
+ * `grams` est le poids d'une unité (les ml sont comptés comme des g).
+ */
 export interface Portion {
+  /** Nom au singulier, sans le « 1 » : « tasse », « œuf », « c. à soupe ». */
   label: string
   grams: number
+  /** Pluriel (« œufs ») ; à défaut, le singulier est gardé. */
+  plural?: string
+  /** Liquide : afficher en ml. */
+  ml?: boolean
+}
+
+/** Quantité habituellement prise d'un aliment, avec l'unité choisie. */
+export interface Usual {
+  grams: number
+  unit?: Portion
+}
+
+/** Portions types estimées par l'IA pour un aliment CIQUAL (cache local). */
+export interface PortionCacheRow {
+  code: string
+  portions: Portion[]
+  createdAt: number
+}
+
+/** Un aliment de « Mon stock » (frigo, placards, courses). */
+export interface StockItem {
+  name: string
+  /** Quantité libre : « 500 g », « 6 », « 1 paquet ». */
+  qty?: string
 }
 
 export interface Food {
@@ -66,6 +97,8 @@ export interface Food {
   per100g: Nutrients
   portions: Portion[]
   defaultGrams?: number
+  /** Valeurs d'un plat entier sans poids connu : per100g = valeurs pour 1 portion (voir Entry.portionOnly). */
+  portionOnly?: boolean
   imageUrl?: string
   favorite: 0 | 1
   useCount: number
@@ -89,6 +122,8 @@ export interface Entry {
    * Convention : 1 portion = 100 « g » virtuels, et per100g = valeurs d'une portion.
    */
   portionOnly?: boolean
+  /** Unité dans laquelle la quantité a été choisie (« 2 œufs »). `grams` reste la référence. */
+  unit?: Portion
   /** Valeurs pour 100 g au moment de l'ajout (permet de recalculer si on change la quantité). */
   per100g: Nutrients
   /** Valeurs totales pour la quantité. */
@@ -106,6 +141,7 @@ export interface SavedMealItem {
   grams: number
   /** Même convention que dans Entry (1 portion = 100 g virtuels). */
   portionOnly?: boolean
+  unit?: Portion
   per100g: Nutrients
 }
 

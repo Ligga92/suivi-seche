@@ -7,7 +7,9 @@ import { DateChips } from '../../components/DateChips'
 import { SourceBadge } from '../../components/SourceBadge'
 import { addEntry, deleteEntries, restoreEntries, updateEntry, useDay } from '../../db/journal'
 import { useSettings } from '../../db/settings'
-import type { DayKey, Entry, MealSlot, Nutrients } from '../../db/types'
+import type { DayKey, Entry, MealSlot, Nutrients, Portion, Usual } from '../../db/types'
+import { db } from '../../db/db'
+import { ensurePortions, portionsFor, unitChip, unitWord, usualPortion, weightText } from '../../lib/portions'
 import { deleteFood, findFood, toggleFavorite } from '../../db/foods'
 import { deleteRecipe } from '../../db/meals'
 import type { FoodDraft } from '../../lib/foodDraft'
@@ -23,15 +25,21 @@ export type FoodTarget =
   | { kind: 'add'; draft: FoodDraft; date: DayKey; meal: MealSlot }
   | { kind: 'edit'; entry: Entry }
 
-interface Unit { key: string; label: string; grams: number }
+interface Unit { key: string; label: string; grams: number; portion?: Portion }
 
-function unitsFor(d: FoodDraft): Unit[] {
+const GRAMS: Unit = { key: 'g', label: 'Grammes', grams: 1 }
+const unitKey = (p: Portion) => `p:${p.label}:${p.grams}`
+
+function unitsFor(d: FoodDraft, cached?: Portion[]): Unit[] {
   if (d.portionOnly) return [{ key: 'portion', label: 'Portion', grams: 100 }]
-  return [
-    ...d.portions.map((p) => ({ key: `p:${p.label}`, label: `${p.label} · ${fmt(p.grams)} g`, grams: p.grams })),
-    { key: 'g', label: 'g', grams: 1 },
-    { key: '100g', label: '100 g', grams: 100 },
-  ]
+  return [...portionsFor(d, cached).map((p) => ({ key: unitKey(p), label: unitChip(p), grams: p.grams, portion: p })), GRAMS]
+}
+
+/** Unité et quantité de départ, selon la portion proposée. */
+function startFrom(u: Usual, units: Unit[]): { unit: Unit; qty: number } {
+  const unit = u.unit ? units.find((x) => x.key === unitKey(u.unit!)) : undefined
+  if (unit) return { unit, qty: Math.round((u.grams / unit.grams) * 100) / 100 }
+  return { unit: GRAMS, qty: Math.round(u.grams * 10) / 10 }
 }
 
 const parse = (s: string) => {
@@ -76,24 +84,42 @@ function FoodSheetBody({ target, onClose, onSaved, onEditRecipe }: {
   onSaved?: () => void
   onEditRecipe?: (id: number) => void
 }) {
-  const draft: FoodDraft = target.kind === 'add' ? target.draft : { ...target.entry, portions: [] }
+  const draft: FoodDraft = target.kind === 'add'
+    ? target.draft
+    : { ...target.entry, portions: [], lastUsed: { grams: target.entry.grams, unit: target.entry.unit } }
   const date = target.kind === 'add' ? target.date : target.entry.date
-  const units = useMemo(() => unitsFor(draft), [draft.portionOnly, draft.portions.length])
 
-  // Unité et quantité de départ.
+  // Portions types estimées par l'IA (aliments CIQUAL), en cache sur le téléphone.
+  const code = draft.ciqualCode
+  const cacheRow = useLiveQuery(() => (code ? db.portionCache.get(code) : undefined), [code])
+  const cached = cacheRow?.portions
+  const units = useMemo(() => unitsFor(draft, cached), [draft, cached])
+
+  // Unité et quantité de départ (portion proposée : dernière utilisée, produit, IA, connue, 100 g).
   const initial = useMemo(() => {
-    if (target.kind === 'edit') {
-      const e = target.entry
-      return e.portionOnly ? { unit: units[0], qty: e.grams / 100 } : { unit: units.find((u) => u.key === 'g')!, qty: e.grams }
-    }
-    const p = draft.portions.find((x) => x.grams === draft.defaultGrams) ?? draft.portions[0]
-    if (draft.portionOnly) return { unit: units[0], qty: 1 }
-    if (p) return { unit: units.find((u) => u.key === `p:${p.label}`)!, qty: 1 }
-    return { unit: units.find((u) => u.key === 'g')!, qty: draft.defaultGrams ?? 100 }
-  }, [])
+    const u = usualPortion(draft, cached)
+    return { ...startFrom(u, units), from: u.from }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const [unit, setUnit] = useState<Unit>(initial.unit)
   const [qtyText, setQtyText] = useState(show(initial.qty))
+  // Tant que je n'ai pas touché à la quantité, une portion estimée par l'IA arrivée entre-temps la remplace.
+  const [touched, setTouched] = useState(false)
+  const [estimating, setEstimating] = useState(false)
+  useEffect(() => {
+    if (!code || target.kind !== 'add' || cacheRow !== undefined) return
+    if (initial.from === 'recent' || initial.from === 'product') return
+    let live = true
+    setEstimating(true)
+    void ensurePortions([{ code, name: draft.name }]).finally(() => live && setEstimating(false))
+    return () => { live = false }
+  }, [code, cacheRow]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (touched || !cached?.length || (initial.from !== 'guess' && initial.from !== 'default')) return
+    const s = startFrom({ grams: cached[0].grams, unit: cached[0] }, units)
+    setUnit(s.unit)
+    setQtyText(show(s.qty))
+  }, [cached]) // eslint-disable-line react-hooks/exhaustive-deps
   const [meal, setMeal] = useState<MealSlot>(target.kind === 'add' ? target.meal : target.entry.meal)
   const [more, setMore] = useState(false)
   // Ajout à plusieurs dates (meal prep) : la date du journal est cochée par défaut.
@@ -119,11 +145,16 @@ function FoodSheetBody({ target, onClose, onSaved, onEditRecipe }: {
   // Changer d'unité garde le même poids (ex. 150 g → 1,5 × 100 g).
   const pickUnit = (key: string) => {
     const u = units.find((x) => x.key === key)!
-    setQtyText(show(Math.round((grams / u.grams) * 100) / 100))
+    setTouched(true)
+    // Passage à une unité : 1 unité ; passage aux grammes : même poids.
+    setQtyText(show(u.portion ? Math.max(0.5, Math.round((grams / u.grams) * 2) / 2) : Math.round(grams)))
     setUnit(u)
   }
   const step = unit.grams === 1 ? 10 : 0.5
-  const bump = (dir: 1 | -1) => setQtyText(show(Math.max(0, Math.round((qty + dir * step) / step) * step)))
+  const bump = (dir: 1 | -1) => {
+    setTouched(true)
+    setQtyText(show(Math.max(0, Math.round((qty + dir * step) / step) * step)))
+  }
 
   const save = async () => {
     if (grams <= 0) return
@@ -133,11 +164,12 @@ function FoodSheetBody({ target, onClose, onSaved, onEditRecipe }: {
         await addEntry({
           date: day, meal, name: d.name, brand: d.brand, source: d.source, foodId: d.foodId,
           ciqualCode: d.ciqualCode, recipeId: d.recipeId, grams, per100g: d.per100g, portionOnly: d.portionOnly,
+          unit: unit.portion,
         })
       }
       showToast(dates.length > 1 ? `Ajouté ${MEAL_TO[meal]} de ${dates.length} jours` : `Ajouté ${MEAL_TO[meal]}`)
     } else {
-      await updateEntry(target.entry.id!, { grams, meal })
+      await updateEntry(target.entry.id!, { grams, meal, unit: unit.portion ?? null })
     }
     onClose()
     onSaved?.()
@@ -200,21 +232,22 @@ function FoodSheetBody({ target, onClose, onSaved, onEditRecipe }: {
         <div className="flex flex-1 items-baseline justify-center gap-1.5">
           <input
             value={qtyText}
-            onChange={(e) => setQtyText(e.target.value.replace(/[^\d.,]/g, ''))}
+            onChange={(e) => { setTouched(true); setQtyText(e.target.value.replace(/[^\d.,]/g, '')) }}
             onFocus={(e) => e.currentTarget.select()}
             inputMode="decimal"
             aria-label="Quantité"
             className="tabular w-24 bg-transparent text-center text-[28px] font-semibold outline-none"
           />
           <span className="text-[15px] text-muted">
-            {unit.key === 'g' ? 'g' : unit.key === 'portion' ? (qty > 1 ? 'portions' : 'portion') : `× ${unit.label}`}
+            {unit.key === 'g' ? 'g' : unit.key === 'portion' ? (qty > 1 ? 'portions' : 'portion') : unitWord(unit.portion!, qty)}
           </span>
         </div>
         <button onClick={() => bump(1)} aria-label="Plus" className="pressable grid size-11 place-items-center rounded-xl bg-white/8">
           <IconPlus width={20} height={20} strokeWidth={2.4} />
         </button>
       </div>
-      {unit.key !== 'g' && !draft.portionOnly && <p className="tabular mt-1.5 text-center text-[13px] text-muted">= {fmt(grams)} g</p>}
+      {unit.portion && <p className="tabular mt-1.5 text-center text-[13px] text-muted">= {weightText(grams, unit.portion.ml)}</p>}
+      {estimating && !touched && <p className="mt-1.5 text-center text-[12px] text-muted">Recherche de la portion habituelle…</p>}
 
       {target.kind === 'add' && (
         <>

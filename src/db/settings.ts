@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './db'
-import type { AiProvider, Goals, Profile, Settings } from './types'
+import type { AiProvider, Goals, Profile, Settings, StockItem } from './types'
 
 export const DEFAULT_GOALS: Goals = {
   kcalRest: 2100,
@@ -64,5 +64,13 @@ export async function setAiPrimary(aiPrimary: AiProvider): Promise<void> {
   await db.transaction('rw', db.settings, async () => {
     const s = (await db.settings.get('app')) ?? DEFAULT_SETTINGS
     await db.settings.put({ ...s, aiPrimary })
+  })
+}
+
+/** Enregistre « Mon stock » (liste réutilisée par « Que manger ? »). */
+export async function setStock(items: StockItem[]): Promise<void> {
+  await db.transaction('rw', db.settings, async () => {
+    const s = (await db.settings.get('app')) ?? DEFAULT_SETTINGS
+    await db.settings.put({ ...s, stock: { items, updatedAt: Date.now() } })
   })
 }

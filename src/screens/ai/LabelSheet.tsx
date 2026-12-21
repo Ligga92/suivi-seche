@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { BottomSheet } from '../../components/BottomSheet'
 import { Chips } from '../../components/Chips'
 import { FormField, parseNum, showNum } from '../../components/FormField'
+import { Segmented } from '../../components/Group'
 import { saveFood } from '../../db/foods'
 import type { Nutrients } from '../../db/types'
 import { readLabel, type LabelResult } from '../../lib/ai'
@@ -47,6 +48,8 @@ export function LabelSheet({ open, barcode, onClose, onSaved, onSettings }: Prop
   const [name, setName] = useState('')
   const [brand, setBrand] = useState('')
   const [portion, setPortion] = useState('')
+  // « Pour 1 portion » : plat entier (resto, livraison) dont on ne connaît pas le poids.
+  const [perPortion, setPerPortion] = useState(false)
   const ai = useAiRun()
 
   useEffect(() => {
@@ -78,6 +81,7 @@ export function LabelSheet({ open, barcode, onClose, onSaved, onSettings }: Prop
     setCol(i)
     setValues(toValues(label.columns[i].values))
     setBasis(showNum(label.columns[i].basisGrams ?? undefined))
+    setPerPortion(label.columns[i].basisGrams === null)
   }
 
   const basisG = parseNum(basis)
@@ -86,19 +90,21 @@ export function LabelSheet({ open, barcode, onClose, onSaved, onSettings }: Prop
   const kcalCheck = kcalFromMacros(macros.p, macros.c, macros.f)
   // Écart important entre kcal lues et kcal recalculées : probablement une erreur de lecture.
   const suspicious = kcal !== undefined && kcal > 20 && Math.abs(kcalCheck - kcal) / kcal > 0.2
-  const valid = !!name.trim() && kcal !== undefined && !!basisG
+  const valid = !!name.trim() && kcal !== undefined && (perPortion || !!basisG)
 
   const save = async () => {
     if (!valid) return
-    const f = 100 / basisG!
+    // Pour 1 portion : les valeurs sont gardées telles quelles (convention « 1 portion = 100 g virtuels »).
+    const f = perPortion ? 1 : 100 / basisG!
     const per100g = Object.fromEntries(
       FIELDS.map(({ key }) => [key, parseNum(values[key]) === undefined ? undefined : Math.round(parseNum(values[key])! * f * 100) / 100]),
     ) as unknown as Nutrients
     per100g.protein ??= 0; per100g.carbs ??= 0; per100g.fat ??= 0
-    const grams = parseNum(portion)
+    const grams = perPortion ? undefined : parseNum(portion)
     const food = await saveFood({
       name: name.trim(), brand: brand.trim() || undefined, barcode, source: 'ai', per100g,
-      portions: grams ? [{ label: 'Portion', grams }] : [], defaultGrams: grams, favorite: 0, useCount: 0,
+      portions: grams ? [{ label: 'portion', plural: 'portions', grams }] : [], defaultGrams: grams,
+      portionOnly: perPortion || undefined, favorite: 0, useCount: 0,
     })
     onClose()
     onSaved(draftFromFood(food))
@@ -154,9 +160,21 @@ export function LabelSheet({ open, barcode, onClose, onSaved, onSettings }: Prop
               </>
             )}
 
+            <p className="mt-5 mb-2 text-[13px] font-medium tracking-wide text-muted uppercase">Valeurs pour</p>
+            <Segmented
+              value={perPortion ? 'portion' : 'grams'}
+              onChange={(v) => setPerPortion(v === 'portion')}
+              options={[{ value: 'grams', label: 'Un poids en grammes' }, { value: 'portion', label: '1 portion' }]}
+            />
+            {perPortion && (
+              <p className="mt-1.5 px-4 text-[13px] leading-snug text-muted">
+                Pour un plat entier sans poids connu (resto, livraison, bowl…) : tu le noteras en portions.
+              </p>
+            )}
+
             <p className="mt-5 mb-2 text-[13px] font-medium tracking-wide text-muted uppercase">Vérifie les valeurs</p>
             <div className="overflow-hidden rounded-2xl bg-card">
-              <FormField label="Valeurs pour" value={basis} onChange={setBasis} unit="g" placeholder="Requis" />
+              {!perPortion && <FormField label="Valeurs pour" value={basis} onChange={setBasis} unit="g" placeholder="Requis" />}
               {FIELDS.map((f, i) => (
                 <FormField
                   key={f.key}
@@ -176,10 +194,16 @@ export function LabelSheet({ open, barcode, onClose, onSaved, onSettings }: Prop
               </p>
             )}
 
-            <div className="mt-5 overflow-hidden rounded-2xl bg-card">
-              <FormField label="Portion habituelle" value={portion} onChange={setPortion} unit="g" placeholder="Facultatif" last />
-            </div>
-            <p className="mt-1.5 px-4 text-[13px] text-muted">L'aliment sera enregistré dans Mes aliments, avec ses valeurs pour 100 g.</p>
+            {!perPortion && (
+              <div className="mt-5 overflow-hidden rounded-2xl bg-card">
+                <FormField label="Portion habituelle" value={portion} onChange={setPortion} unit="g" placeholder="Facultatif" last />
+              </div>
+            )}
+            <p className="mt-1.5 px-4 text-[13px] text-muted">
+              {perPortion
+                ? 'L’aliment sera enregistré dans Mes aliments avec l’unité « 1 portion ».'
+                : 'L’aliment sera enregistré dans Mes aliments, avec ses valeurs pour 100 g.'}
+            </p>
 
             <div className="sticky bottom-0 -mx-4 mt-4 bg-card2 px-4 pt-2 pb-1">
               <button onClick={save} disabled={!valid} className="pressable min-h-[52px] w-full rounded-2xl bg-accent text-[17px] font-semibold text-white disabled:opacity-40">

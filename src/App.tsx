@@ -20,6 +20,7 @@ import { LabelSheet } from './screens/ai/LabelSheet'
 import { MealEditorSheet, type MealDraft } from './screens/meals/MealEditorSheet'
 import { MealSheet } from './screens/meals/MealSheet'
 import { RecipeEditorSheet } from './screens/meals/RecipeEditorSheet'
+import { WhatToEatSheet } from './screens/ideas/WhatToEatSheet'
 
 // Le scanner (et sa bibliothèque de lecture, ~500 Ko) n'est chargé qu'à la première ouverture.
 // Tendances et Corps (avec la bibliothèque de graphiques) : chargés à la première ouverture de l'onglet.
@@ -47,6 +48,7 @@ export default function App() {
   // IA : lecture d'étiquette (avec code-barres éventuel) et repas en photo / texte.
   const [label, setLabel] = useState<{ open: boolean; barcode?: string }>({ open: false })
   const [ai, setAi] = useState<{ open: boolean; mode: AiMode }>({ open: false, mode: 'photo' })
+  const [ideasOpen, setIdeasOpen] = useState(false)
 
   // Repas enregistrés et recettes.
   const [mealSheet, setMealSheet] = useState<SavedMeal | null>(null)
@@ -94,6 +96,7 @@ export default function App() {
               date={date}
               onDateChange={setDate}
               onAdd={openAdd}
+              onIdeas={() => { setMeal(autoMeal()); setIdeasOpen(true) }}
               onSettings={openSettings}
               onSaveAsMeal={(entries) => setMealDraft({ items: itemsFromEntries(entries) })}
             />}
@@ -122,6 +125,7 @@ export default function App() {
         onScan={() => setScanOpen(true)}
         onAiPhoto={() => setAi({ open: true, mode: 'photo' })}
         onLabel={() => setLabel({ open: true })}
+        onIdeas={() => setIdeasOpen(true)}
         onOpenMeal={setMealSheet}
         onNewMeal={() => setMealDraft({})}
         onNewRecipe={() => setRecipeEditor({ open: true })}
@@ -169,6 +173,16 @@ export default function App() {
         meal={meal}
         onMealChange={setMeal}
         onClose={() => setAi((a) => ({ ...a, open: false }))}
+        onAdded={showJournal}
+        onSettings={openSettings}
+      />
+
+      <WhatToEatSheet
+        open={ideasOpen}
+        date={date}
+        meal={meal}
+        onMealChange={setMeal}
+        onClose={() => setIdeasOpen(false)}
         onAdded={showJournal}
         onSettings={openSettings}
       />

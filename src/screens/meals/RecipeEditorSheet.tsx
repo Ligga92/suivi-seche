@@ -5,7 +5,8 @@ import { Segmented } from '../../components/Group'
 import { IconMinus, IconPlus } from '../../components/icons'
 import { itemsTotals, saveRecipe } from '../../db/meals'
 import type { Recipe } from '../../db/types'
-import { analyzeRecipe } from '../../lib/ai'
+import { analyzeRecipe, analyzeRecipeUrl } from '../../lib/ai'
+import { useSettings } from '../../db/settings'
 import { fmt, fmt1 } from '../../lib/format'
 import { showToast } from '../../lib/toast'
 import { AiBadge, AiErrorBox, Analyzing, FallbackNote, PhotoButton, useAiRun } from '../ai/AiParts'
@@ -13,7 +14,7 @@ import { MacroDots } from '../journal/EntryRow'
 import { itemFromRow, ItemsEditor, rowFromItem, useRowPicker, validRows, type ItemRow } from './ItemsEditor'
 
 type Step = { s: 'source' } | { s: 'analyzing' } | { s: 'error'; error: unknown } | { s: 'edit' }
-type Source = 'text' | 'photo'
+type Source = 'text' | 'photo' | 'link'
 
 /**
  * Créer ou modifier une recette. Création : texte collé ou photo → l'IA extrait les ingrédients,
@@ -32,6 +33,8 @@ export function RecipeEditorSheet({ open, recipe, onClose, onSaved, onSettings }
   const [source, setSource] = useState<Source>('text')
   const [text, setText] = useState('')
   const [photo, setPhoto] = useState<File | null>(null)
+  const [url, setUrl] = useState('')
+  const { claudeApiKey } = useSettings()
   const [name, setName] = useState('')
   const [servingsText, setServingsText] = useState('4')
   const [rows, setRows] = useState<ItemRow[]>([])
@@ -41,7 +44,7 @@ export function RecipeEditorSheet({ open, recipe, onClose, onSaved, onSettings }
   useEffect(() => {
     if (!open) return
     ai.cancel()
-    setText(''); setPhoto(null)
+    setText(''); setPhoto(null); setUrl('')
     if (recipe) {
       setName(recipe.name)
       setServingsText(showNum(recipe.servings))
@@ -56,7 +59,7 @@ export function RecipeEditorSheet({ open, recipe, onClose, onSaved, onSettings }
   const analyze = async (preferLite = false, pic: File | null = photo) => {
     setStep({ s: 'analyzing' })
     const input = source === 'photo' && pic ? { photo: pic } : { text }
-    const r = await ai.run((opts) => analyzeRecipe(input, opts), preferLite)
+    const r = await ai.run((opts) => (source === 'link' ? analyzeRecipeUrl(url.trim(), opts) : analyzeRecipe(input, opts)), preferLite)
     if (!r) return // annulé
     if (!r.ok) return setStep({ s: 'error', error: r.error })
     if (!r.value.items.length) return setStep({ s: 'error', error: new Error('Aucun ingrédient reconnu') })
@@ -90,9 +93,44 @@ export function RecipeEditorSheet({ open, recipe, onClose, onSaved, onSettings }
           {step.s === 'source' && (
             <>
               <div className="flex justify-center">
-                <Segmented value={source} onChange={setSource} options={[{ value: 'text', label: 'Coller le texte' }, { value: 'photo', label: 'Photo' }]} />
+                <Segmented value={source} onChange={setSource} options={[{ value: 'text', label: 'Texte' }, { value: 'photo', label: 'Photo' }, { value: 'link', label: 'Lien' }]} />
               </div>
-              {source === 'text' ? (
+              {source === 'link' ? (
+                <div className="mt-4">
+                  <p className="mx-auto mb-4 max-w-xs text-center text-[15px] leading-snug text-muted">
+                    Importer depuis un lien : colle l'adresse d'une recette Jow (jow.fr) ou d'un autre site.
+                  </p>
+                  <input
+                    value={url}
+                    onChange={(e) => setUrl(e.target.value.trim())}
+                    type="url"
+                    inputMode="url"
+                    placeholder="https://jow.fr/recipes/…"
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    className="h-12 w-full rounded-2xl bg-card px-4 outline-none placeholder:text-muted"
+                  />
+                  {claudeApiKey ? (
+                    <button
+                      onClick={() => analyze()}
+                      disabled={!/^https?:\/\/\S+\.\S+/.test(url)}
+                      className="pressable mt-3 min-h-[52px] w-full rounded-2xl bg-fiber text-[17px] font-semibold text-white disabled:opacity-40"
+                    >
+                      Importer la recette
+                    </button>
+                  ) : (
+                    <div className="mt-3 rounded-2xl bg-card p-4 text-[15px] leading-snug">
+                      <p className="text-muted">
+                        Lire une page web demande une clé Claude (Réglages). Sans elle : ouvre la recette, copie le texte (ingrédients et nombre de couverts) et colle-le ici.
+                      </p>
+                      <button onClick={() => setSource('text')} className="pressable mt-3 min-h-11 w-full rounded-xl bg-white/8 font-semibold text-accent">
+                        Coller le texte de la recette
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : source === 'text' ? (
                 <div className="mt-4">
                   <textarea
                     value={text}
@@ -127,7 +165,7 @@ export function RecipeEditorSheet({ open, recipe, onClose, onSaved, onSettings }
           )}
 
           {step.s === 'analyzing' && (
-            <Analyzing text="Lecture de la recette…" status={ai.status} onCancel={() => { ai.cancel(); setStep({ s: 'source' }) }} />
+            <Analyzing text={source === 'link' ? 'Lecture de la page…' : 'Lecture de la recette…'} status={ai.status} onCancel={() => { ai.cancel(); setStep({ s: 'source' }) }} />
           )}
 
           {step.s === 'error' && (
@@ -135,11 +173,16 @@ export function RecipeEditorSheet({ open, recipe, onClose, onSaved, onSettings }
               <AiErrorBox
                 error={step.error}
                 onRetry={() => analyze()}
-                onRetryLite={() => analyze(true)}
+                onRetryLite={source === 'link' ? undefined : () => analyze(true)}
                 onSettings={() => { onClose(); onSettings() }}
               >
+                {source === 'link' && (
+                  <button onClick={() => { setSource('text'); setStep({ s: 'source' }) }} className="pressable mt-2 min-h-12 w-full rounded-xl bg-white/8 text-[16px] font-semibold text-white">
+                    Coller le texte à la place
+                  </button>
+                )}
                 <button onClick={() => setStep({ s: 'source' })} className="pressable mt-1 min-h-11 w-full text-[15px] text-accent">
-                  Modifier {source === 'photo' ? 'la photo' : 'le texte'}
+                  Modifier {source === 'photo' ? 'la photo' : source === 'link' ? 'le lien' : 'le texte'}
                 </button>
               </AiErrorBox>
             </div>

@@ -1,5 +1,5 @@
 /** « Brouillon » d'aliment : ce qu'il faut savoir pour l'ajouter au journal, quelle que soit sa source. */
-import type { Entry, Food, FoodSource, Nutrients, Portion, Recipe } from '../db/types'
+import type { Entry, Food, FoodSource, Nutrients, Portion, Recipe, Usual } from '../db/types'
 import type { CiqualFood } from './ciqual'
 
 export interface FoodDraft {
@@ -8,8 +8,10 @@ export interface FoodDraft {
   source: FoodSource
   per100g: Nutrients
   portions: Portion[]
-  /** Quantité proposée par défaut (portion habituelle). */
+  /** Quantité proposée par le produit (portion indiquée sur l'emballage). */
   defaultGrams?: number
+  /** Dernière quantité que j'ai utilisée pour cet aliment (prioritaire). */
+  lastUsed?: Usual
   foodId?: number
   ciqualCode?: string
   recipeId?: number
@@ -24,11 +26,12 @@ export const draftFromCiqual = (c: CiqualFood, grams?: number): FoodDraft => ({
 export const draftFromFood = (f: Food, grams?: number): FoodDraft => ({
   name: f.name, brand: f.brand, source: f.source, per100g: f.per100g, portions: f.portions,
   defaultGrams: grams ?? f.defaultGrams, foodId: f.id, ciqualCode: f.ciqualCode, imageUrl: f.imageUrl,
+  portionOnly: f.portionOnly,
 })
 
 export const draftFromEntry = (e: Entry): FoodDraft => ({
   name: e.name, brand: e.brand, source: e.source, per100g: e.per100g, portions: [],
-  defaultGrams: e.grams, foodId: e.foodId, ciqualCode: e.ciqualCode, recipeId: e.recipeId, portionOnly: e.portionOnly,
+  lastUsed: { grams: e.grams, unit: e.unit }, foodId: e.foodId, ciqualCode: e.ciqualCode, recipeId: e.recipeId, portionOnly: e.portionOnly,
 })
 
 /**

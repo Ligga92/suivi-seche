@@ -15,6 +15,7 @@ import { showToast } from '../../lib/toast'
 import { FoodSheet, type FoodTarget } from '../add/FoodSheet'
 import { CalendarSheet, MultiDateSheet } from './CalendarSheet'
 import { DayInfoCard, WaterCard } from './DayCards'
+import { IdeasButton } from '../add/AddSheet'
 import { MealSection } from './MealSection'
 import { MoreNutrients } from './MoreNutrients'
 import { Rings } from './Rings'
@@ -23,13 +24,15 @@ interface Props {
   date: DayKey
   onDateChange: (d: DayKey) => void
   onAdd: (meal: MealSlot) => void
+  /** Ouvre « Que manger ? ». */
+  onIdeas: () => void
   onSettings: () => void
   /** « Enregistrer comme repas » : ouvre l'éditeur de repas pré-rempli. */
   onSaveAsMeal: (entries: Entry[]) => void
 }
 
 /** Écran principal : la journée en cours. */
-export function JournalScreen({ date, onDateChange, onAdd, onSettings, onSaveAsMeal }: Props) {
+export function JournalScreen({ date, onDateChange, onAdd, onIdeas, onSettings, onSaveAsMeal }: Props) {
   const { goals } = useSettings()
   const day = useDay(date)
   const entries = useEntries(date)
@@ -101,6 +104,7 @@ export function JournalScreen({ date, onDateChange, onAdd, onSettings, onSaveAsM
             { label: 'Graisses saturées', value: totals.satFat, goal: targets.satFat, unit: 'g', color: 'var(--color-fat)', kind: 'repère', max: true },
           ]}
         />
+        <IdeasButton onClick={onIdeas} />
         <WaterCard day={day} goalMl={goals.waterMl} />
         <div className="pt-3">
           <DayInfoCard day={day} kcalRest={goals.kcalRest} kcalTraining={goals.kcalTraining} stepsGoal={goals.steps} />

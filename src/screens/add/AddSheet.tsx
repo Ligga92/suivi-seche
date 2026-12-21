@@ -4,7 +4,8 @@ import { Chips } from '../../components/Chips'
 import { IconBarcode, IconBolt, IconCamera, IconClose, IconLabel, IconPlus, IconSearch } from '../../components/icons'
 import { addEntry, deleteEntries } from '../../db/journal'
 import { addItemsToJournal, itemsTotals, useSavedMeals } from '../../db/meals'
-import type { DayKey, MealSlot, SavedMeal } from '../../db/types'
+import type { DayKey, MealSlot, SavedMeal, Usual } from '../../db/types'
+import { cachedPortions, ensurePortions, usualPortion } from '../../lib/portions'
 import { draftFromFood, draftFromRecipe, foodKey, type FoodDraft } from '../../lib/foodDraft'
 import { fmt } from '../../lib/format'
 import { MEAL_ORDER, MEAL_SHORT, MEAL_TO } from '../../lib/meals'
@@ -32,6 +33,7 @@ interface Props {
   onScan: () => void
   onAiPhoto: () => void
   onLabel: () => void
+  onIdeas: () => void
   /** Ouvre la fiche aliment pour choisir la quantité. */
   onOpenFood: (d: FoodDraft) => void
   onOpenMeal: (m: SavedMeal) => void
@@ -40,11 +42,11 @@ interface Props {
 }
 
 /** Panneau « Ajouter au … » ouvert par le bouton +. */
-export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, onScan, onAiPhoto, onLabel, onOpenFood, onOpenMeal, onNewMeal, onNewRecipe }: Props) {
+export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, onScan, onAiPhoto, onLabel, onIdeas, onOpenFood, onOpenMeal, onNewMeal, onNewRecipe }: Props) {
   const [query, setQuery] = useState('')
   const [tab, setTab] = useState<ListTab>('recent')
   // Recherche instantanée : Mes aliments + CIQUAL + recettes (et les repas enregistrés, à part).
-  const { results, habitual, recents, favorites, myFoods, recipes, ciqualReady } = useFoodSearch(query, { withRecipes: true })
+  const { results, usual, withUsage, recents, favorites, myFoods, recipes, ciqualReady } = useFoodSearch(query, { withRecipes: true })
   const meals = useSavedMeals()
   const mealResults = useMemo(() => {
     const q = queryTokens(query)
@@ -54,9 +56,15 @@ export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, 
 
   /** « + » : ajoute directement la portion habituelle, sans quitter le panneau. */
   const quickAdd = async (d: FoodDraft) => {
+    let u: Usual = usual(d)
+    // Aliment CIQUAL jamais ajouté : on fait d'abord estimer sa portion type par l'IA (8 s au plus).
+    if (d.ciqualCode && (usual(d).from === 'guess' || usual(d).from === 'default')) {
+      await Promise.race([ensurePortions([{ code: d.ciqualCode, name: d.name }]), new Promise((r) => setTimeout(r, 8000))])
+      u = usualPortion(withUsage(d), await cachedPortions(d.ciqualCode))
+    }
     await addEntry({
       date, meal, name: d.name, brand: d.brand, source: d.source, foodId: d.foodId, ciqualCode: d.ciqualCode,
-      grams: habitual(d), per100g: d.per100g, portionOnly: d.portionOnly,
+      recipeId: d.recipeId, grams: u.grams, unit: u.unit, per100g: d.per100g, portionOnly: d.portionOnly,
     })
     showToast(`${d.name.length > 28 ? d.name.slice(0, 26) + '…' : d.name} ajouté ${MEAL_TO[meal]}`)
   }
@@ -79,8 +87,8 @@ export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, 
         <FoodRow
           key={foodKey(d)}
           draft={d}
-          grams={habitual(d)}
-          onOpen={() => onOpenFood({ ...d, defaultGrams: habitual(d) })}
+          usual={usual(d)}
+          onOpen={() => onOpenFood(withUsage(d))}
           onQuickAdd={() => quickAdd(d)}
         />
       ))}
@@ -139,6 +147,7 @@ export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, 
               <Action Icon={IconLabel} label="Scanner une étiquette" color="var(--color-protein)" onClick={onLabel} />
               <Action Icon={IconBolt} label="Ajout rapide" color="var(--color-kcal)" onClick={onQuickAdd} />
             </div>
+            <IdeasButton onClick={onIdeas} />
 
             <div className="mt-5 mb-3">
               <Chips value={tab} onChange={setTab} options={TABS} />
@@ -175,6 +184,17 @@ export function AddSheet({ open, date, meal, onMealChange, onClose, onQuickAdd, 
     </BottomSheet>
   )
 }
+
+/** 5e action : « Que manger ? » (idées de plats avec ce que j'ai). */
+export const IdeasButton = ({ onClick }: { onClick: () => void }) => (
+  <button onClick={onClick} className="pressable mt-2.5 flex min-h-[58px] w-full items-center gap-3 rounded-2xl bg-card px-3.5 text-left">
+    <span className="grid size-9 shrink-0 place-items-center rounded-full text-[19px]" style={{ background: 'color-mix(in srgb, var(--color-accent) 18%, transparent)' }}>🍳</span>
+    <span className="text-[15px] leading-tight font-semibold">
+      Que manger ?
+      <span className="block text-[12px] font-normal text-muted">3 idées avec ce que tu as dans ton frigo</span>
+    </span>
+  </button>
+)
 
 const NewButton = ({ label, onClick }: { label: string; onClick: () => void }) => (
   <button onClick={onClick} className="pressable mb-3 flex min-h-12 w-full items-center justify-center gap-1.5 rounded-2xl bg-white/8 text-[16px] font-semibold text-accent">

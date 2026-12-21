@@ -1,10 +1,11 @@
 /** Recherche instantanée d'aliments : Mes aliments + CIQUAL (+ recettes en option). */
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useFavorites, useMyFoods, useRecents } from '../db/foods'
 import { useRecipes } from '../db/meals'
 import { useCiqual } from './ciqual'
 import { draftFromCiqual, draftFromFood, draftFromRecipe, foodKey, type FoodDraft } from './foodDraft'
 import { matchScore, queryTokens, tokenize } from './search'
+import { setPortionCandidates, usePortionCache, usualPortion } from './portions'
 
 /** Les aliments simples passent avant les plats préparés et les petits pots. */
 const GROUP_PENALTY: Record<string, number> = {
@@ -18,9 +19,15 @@ export function useFoodSearch(query: string, { withRecipes = false } = {}) {
   const myFoods = useMyFoods()
   const recipes = useRecipes()
   const ciqual = useCiqual()
+  const portionCache = usePortionCache()
 
-  /** Portion habituelle : dernière quantité utilisée, sinon portion par défaut, sinon 100 g. */
-  const habitual = (d: FoodDraft) => recents?.habitual.get(foodKey(d)) ?? d.defaultGrams ?? 100
+  /** Aliment prêt à afficher : avec la dernière quantité utilisée, si on en a une. */
+  const withUsage = (d: FoodDraft): FoodDraft => {
+    const last = recents?.habitual.get(foodKey(d))
+    return last ? { ...d, lastUsed: last } : d
+  }
+  /** Portion proposée (voir lib/portions.ts pour l'ordre de priorité). */
+  const usual = (d: FoodDraft) => usualPortion(withUsage(d), d.ciqualCode ? portionCache?.get(d.ciqualCode) : undefined)
 
   const results = useMemo(() => {
     const q = queryTokens(query)
@@ -50,5 +57,10 @@ export function useFoodSearch(query: string, { withRecipes = false } = {}) {
     return scored.sort((a, b) => b.s - a.s).slice(0, 60).map((x) => x.d)
   }, [query, myFoods, favorites, ciqual, recents, recipes, withRecipes])
 
-  return { results, habitual, recents, favorites, myFoods, recipes, ciqualReady: !!ciqual }
+  // Les premiers aliments CIQUAL affichés seront estimés avec celui qu'on ajoute (un seul appel à l'IA).
+  useEffect(() => {
+    setPortionCandidates((results ?? []).filter((d) => d.ciqualCode).slice(0, 8).map((d) => ({ code: d.ciqualCode!, name: d.name })))
+  }, [results])
+
+  return { results, usual, withUsage, portionCache, recents, favorites, myFoods, recipes, ciqualReady: !!ciqual }
 }

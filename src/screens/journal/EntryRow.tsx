@@ -1,19 +1,14 @@
 import { useRef, useState } from 'react'
 import { SourceBadge } from '../../components/SourceBadge'
 import type { Entry } from '../../db/types'
-import { fmt, fmt1 } from '../../lib/format'
+import { fmt } from '../../lib/format'
+import { quantityText } from '../../lib/portions'
 
 const REVEAL = 88 // largeur du bouton « Supprimer » révélé
 const FULL = 0.55 // au-delà de 55 % de la largeur, la ligne est supprimée directement
 
-/** Quantité lisible : « 150 g » ou « 1,5 portion ». */
-export function quantityLabel(e: Pick<Entry, 'grams' | 'portionOnly'>): string {
-  if (e.portionOnly) {
-    const n = e.grams / 100
-    return `${fmt1(n)} portion${n > 1 ? 's' : ''}`
-  }
-  return `${fmt(e.grams)} g`
-}
+/** Quantité lisible : « 2 œufs · 120 g », « 150 g » ou « 1,5 portion ». */
+export const quantityLabel = (e: Pick<Entry, 'grams' | 'portionOnly' | 'unit'>) => quantityText(e)
 
 export function MacroDots({ protein, carbs, fat }: { protein: number; carbs: number; fat: number }) {
   const dot = (v: number, color: string, l: string) => (

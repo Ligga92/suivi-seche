@@ -1,6 +1,6 @@
 import Dexie, { type EntityTable } from 'dexie'
 import type {
-  ChatMessage, Day, Entry, Food, Measurement, ProgressPhoto, Recipe, SavedMeal, Settings, Weight,
+  ChatMessage, Day, Entry, Food, Measurement, PortionCacheRow, ProgressPhoto, Recipe, SavedMeal, Settings, Weight,
 } from './types'
 
 /**
@@ -18,6 +18,7 @@ export const db = new Dexie('suivi-seche') as Dexie & {
   measurements: EntityTable<Measurement, 'id'>
   photos: EntityTable<ProgressPhoto, 'id'>
   chat: EntityTable<ChatMessage, 'id'>
+  portionCache: EntityTable<PortionCacheRow, 'code'>
 }
 
 db.version(1).stores({
@@ -32,6 +33,9 @@ db.version(1).stores({
   photos: '++id, date, pose',
   chat: '++id, createdAt',
 })
+
+// v2 : portions types estimées par l'IA pour les aliments CIQUAL (simple cache, non sauvegardé).
+db.version(2).stores({ portionCache: 'code' })
 
 /**
  * Demande au navigateur de ne pas effacer nos données en cas de manque de place.

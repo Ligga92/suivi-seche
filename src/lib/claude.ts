@@ -16,6 +16,8 @@ import type { CallOptions, GeminiResult } from './gemini'
 export const CLAUDE_MODEL = 'claude-haiku-5-5'
 
 const CALL_TIMEOUT_MS = 30_000
+/** Lire une page web prend plus de temps (récupération de la page, puis analyse). */
+const WEB_TIMEOUT_MS = 90_000
 /** Attente avant l'unique nouvel essai si Claude est surchargé. */
 const RETRY_DELAY_MS = 2_000
 
@@ -43,13 +45,14 @@ function strictSchema(schema: unknown): unknown {
 }
 
 /** Appelle Claude et renvoie la réponse JSON déjà analysée. */
-export async function askClaudeFull<T>({ parts, schema, system, apiKey, onStatus, history = [] }: CallOptions): Promise<GeminiResult<T>> {
+export async function askClaudeFull<T>({ parts, schema, system, apiKey, onStatus, history = [], webFetch }: CallOptions): Promise<GeminiResult<T>> {
   const key = apiKey !== undefined ? cleanApiKey(apiKey) : await getClaudeKey()
   if (!key) throw new AiError('no-key', 'Ajoute ta clé API Claude dans les Réglages pour utiliser l’IA.')
   if (!navigator.onLine) throw new AiError('offline', 'Pas de connexion internet : l’IA a besoin du réseau.')
 
   // maxRetries à 0 : les nouveaux essais sont gérés ici, pour ne jamais dépasser le délai annoncé.
-  const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true, maxRetries: 0, timeout: CALL_TIMEOUT_MS })
+  const timeout = webFetch ? WEB_TIMEOUT_MS : CALL_TIMEOUT_MS
+  const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true, maxRetries: 0, timeout })
 
   // Historique du coach : « model » devient « assistant », et la discussion doit commencer par l'utilisateur.
   const past: Anthropic.MessageParam[] = history.map((h) => ({ role: h.role === 'model' ? 'assistant' : 'user', content: h.text }))
@@ -68,11 +71,19 @@ export async function askClaudeFull<T>({ parts, schema, system, apiKey, onStatus
     messages: [...past, { role: 'user', content }],
     // Réflexion courte pour répondre vite, comme pour Gemini.
     output_config: { effort: 'low', format: { type: 'json_schema', schema: strictSchema(schema) as Record<string, unknown> } },
+    // Lecture de page : l'API récupère la page elle-même (seules les adresses données par l'utilisateur sont autorisées).
+    ...(webFetch ? { tools: [{ type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 3, max_content_tokens: 40_000 }] } : {}),
   }
 
   for (let attempt = 0; ; attempt++) {
     try {
-      const res = await client.messages.create(params)
+      let res = await client.messages.create(params)
+      // Outil côté serveur : la réponse peut être mise en pause ; on la relance telle quelle pour qu'elle continue.
+      for (let i = 0; res.stop_reason === 'pause_turn' && i < 3; i++) {
+        onStatus?.('Lecture de la page…')
+        params.messages = [...params.messages, { role: 'assistant', content: res.content }]
+        res = await client.messages.create(params)
+      }
       return { data: parseAnswer<T>(res), model: CLAUDE_MODEL, usedFallback: false }
     } catch (e) {
       const err = e instanceof AiError ? e : toError(e)
@@ -90,8 +101,9 @@ function parseAnswer<T>(res: Anthropic.Message): T {
   if (res.stop_reason === 'refusal')
     throw new AiError('blocked', 'Claude a refusé d’analyser ce contenu. Essaie une autre photo ou un autre texte.',
       `${CLAUDE_MODEL} · refusal${res.stop_details?.category ? ` · ${res.stop_details.category}` : ''}`)
-  // La réponse peut commencer par des blocs de réflexion : on ne garde que le texte.
-  const text = res.content.filter((b): b is Anthropic.TextBlock => b.type === 'text').map((b) => b.text).join('')
+  // La réponse peut commencer par des blocs de réflexion ou de lecture de page : on ne garde que le texte final.
+  const lastTool = res.content.findLastIndex((b) => b.type === 'server_tool_use' || b.type === 'web_fetch_tool_result')
+  const text = res.content.slice(lastTool + 1).filter((b): b is Anthropic.TextBlock => b.type === 'text').map((b) => b.text).join('')
   if (!text) throw new AiError('other', 'Claude n’a pas renvoyé de réponse. Réessaie.', `${CLAUDE_MODEL} · stop_reason ${res.stop_reason}`)
   try {
     return JSON.parse(text) as T
@@ -103,7 +115,7 @@ function parseAnswer<T>(res: Anthropic.Message): T {
 /** Traduit une erreur du SDK en message clair (le détail brut est conservé). */
 function toError(e: unknown): AiError {
   if (e instanceof Anthropic.APIConnectionTimeoutError)
-    return new AiError('timeout', `Claude n’a pas répondu en ${CALL_TIMEOUT_MS / 1000} secondes. Réessaie.`, `${CLAUDE_MODEL} · délai dépassé`)
+    return new AiError('timeout', 'Claude n’a pas répondu à temps. Réessaie.', `${CLAUDE_MODEL} · délai dépassé`)
   if (e instanceof Anthropic.APIUserAbortError)
     return new AiError('timeout', 'Appel à Claude interrompu.', `${CLAUDE_MODEL} · annulé`)
   if (e instanceof Anthropic.APIConnectionError)
@@ -121,6 +133,8 @@ function toError(e: unknown): AiError {
     return new AiError('bad-key', 'Cette clé n’a pas accès à Claude. Crée une nouvelle clé sur platform.claude.com.', detail)
   if (e instanceof Anthropic.RateLimitError)
     return new AiError('quota', 'Limite d’utilisation de Claude atteinte. Attends une minute et réessaie.', detail)
+  if (e instanceof Anthropic.BadRequestError && /web fetch/i.test(message))
+    return new AiError('other', 'La lecture de pages web est désactivée pour ta clé Claude (réglage « Capabilities » sur platform.claude.com). Colle plutôt le texte de la recette.', detail)
   if (e instanceof Anthropic.BadRequestError && /credit balance/i.test(message))
     return new AiError('quota', 'Crédit API Claude épuisé. Recharge-le sur platform.claude.com (Billing).', detail)
   if (e instanceof Anthropic.InternalServerError)
